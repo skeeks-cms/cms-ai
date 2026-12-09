@@ -567,15 +567,15 @@ function renderEfforts(engine,selected){
  picker.value=levels.includes(selected)?selected:"";
  el("effortLabel").hidden=!levels.length;
 }
+const engineNames={"codex":"Codex","claude-vclaude":"Claude · VClaude","claude-personal":"Claude","opencode":"OpenCode"};
 function render(data){
  current=data;
  const picker=el("engine");
  const engines=data.engines || ["codex"];
  const previous=picker.value;
- picker.replaceChildren(...engines.map(id=>new Option(id==="codex"?"Codex":"Claude",id)));
+ picker.replaceChildren(...engines.map(id=>new Option(engineNames[id]||id,id)));
  picker.value=engines.includes(previous)?previous:(data.engine||engines[0]||"");
  el("engineLabel").hidden=engines.length<2 || !!data.chatId;
- const engineNames={"codex":"Codex","claude-vclaude":"Claude · VClaude","claude-personal":"Claude"};
  el("engineName").hidden=!data.chatId;
  el("engineName").textContent=engineNames[data.engine]||data.engine||"";
  renderModels(data.chatId?data.engine:picker.value,data.chatId?data.model:el("model").value,data.chatId?data.effort:el("effort").value);
@@ -634,7 +634,7 @@ function render(data){
  renderRun();
  if(follow)scroll.scrollTop=scroll.scrollHeight;
  const engine=data.engine;
- const profile=!data.chatId?"":engine==="claude-vclaude"?"Claude через VClaude · результаты REST передаются провайдеру":engine==="claude-personal"?"Claude · личное подключение":"Codex";
+ const profile=!data.chatId?"":engine==="claude-vclaude"?"Claude через VClaude · результаты REST передаются провайдеру":engine==="claude-personal"?"Claude · личное подключение":engine==="opencode"?"OpenCode · бесплатные модели, лимит поставщика":"Codex";
  el("context").textContent=[data.company?"Компания №"+data.company:"",profile].filter(Boolean).join(" · ");
  if(active(run))poll();
 }
