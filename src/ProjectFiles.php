@@ -42,7 +42,7 @@ final class ProjectFiles
         $site = Yii::$app->skeeks->site;
         $user = Yii::$app->user;
         $params = ['model'=>$site->rootCmsTree];
-        $sameSite = !$user->isGuest && ((int)$user->identity->cms_site_id === (int)$site->id
+        $sameSite = \skeeks\cms\ai\service\AiAccess::allowed() && ((int)$user->identity->cms_site_id === (int)$site->id
             || $user->can(\skeeks\cms\rbac\CmsManager::ROLE_ADMIN,[],false));
         return $site->id && $sameSite && $user->can('cms/admin-tree/index',$params,false)
             && (!$write || $user->can('cms/admin-tree/update',$params,false));

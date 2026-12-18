@@ -2,6 +2,7 @@
 
 namespace skeeks\cms\ai;
 
+use skeeks\cms\ai\service\AiAccess;
 use skeeks\cms\ai\service\ChatApi;
 use skeeks\cms\services\TemporaryUploads;
 use Yii;
@@ -20,9 +21,8 @@ final class PanelController extends Controller
     public function beforeAction($action)
     {
         Yii::$app->response->headers->set('Cache-Control', 'no-store');
-        if (Yii::$app->user->isGuest) {
-            throw new ForbiddenHttpException();
-        }
+        // 404 while SkeekS AI is off, 403 for a guest or a user without the SkeekS AI right.
+        AiAccess::ensure();
         if (!parent::beforeAction($action)) {
             return false;
         }

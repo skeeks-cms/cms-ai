@@ -12,11 +12,18 @@ final class DraftJob
 {
     public const TABLE = '{{%cms_ai_draft_job}}';
     public const TYPE = 'cms-ai.site-drafts';
+    public const TOOL = 'cms_ai_site_drafts_create';
+
+    /** Background site drafts are a pilot tool: on only where the project gives params aiJobEndpoint. */
+    public static function enabled(): bool
+    {
+        return !empty(Yii::$app->params['aiJobEndpoint']['url']);
+    }
 
     public static function tool(): \skeeks\cms\mcp\tools\CallbackTool
     {
         return new \skeeks\cms\mcp\tools\CallbackTool([
-            'name' => 'cms_ai_site_drafts_create',
+            'name' => self::TOOL,
             'description' => 'Фоновая сборка сайта одним заданием: главная страница в черновике и две дочерние страницы, загрузка файла из вложений чата. Составь тексты страниц. Используй при запросе комплекта страниц.',
             'requiredScope' => 'cms.tree.write',
             'inputSchema' => [
@@ -38,8 +45,8 @@ final class DraftJob
         $db = Yii::$app->db;
         // The bridge supplies the chat and confirmation as headers, outside model arguments.
         $request = Yii::$app->request;
-        $bridge = trim((string)file_get_contents(Yii::getAlias('@runtime/skeeks-ai-bridge.key')));
-        if (!$bridge || !hash_equals($bridge, (string)$request->headers->get('X-Skeeks-AI-Bridge'))) {
+        $bridge = \skeeks\cms\ai\service\AiAccess::bridgeKey();
+        if ($bridge === '' || !self::enabled() || !hash_equals($bridge, (string)$request->headers->get('X-Skeeks-AI-Bridge'))) {
             throw new ForbiddenHttpException();
         }
         $chatId = (int)$request->headers->get('X-Skeeks-AI-Chat');

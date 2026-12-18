@@ -16,7 +16,7 @@ final class DraftJobHandler extends AbstractJobHandler
         $row = (new Query())->from(DraftJob::TABLE)->where(['run_id'=>$run->id])->one();
         if (!$row) { throw new JobPermanentException('Чат задания удалён.'); }
         if ($row['done']) { $reporter->setResult(json_decode($row['results'],true)); return; }
-        $key = trim((string)file_get_contents(\Yii::getAlias('@root/frontend/runtime/skeeks-ai-bridge.key')));
+        $key = \skeeks\cms\ai\service\RunCredentials::key();
         $authorization = \Yii::$app->security->decryptByKey($row['credential'],$key);
         if (!$authorization) { throw new JobPermanentException('Не удалось получить авторизацию задания.'); }
         $workspace = $context->getWorkspace();
@@ -30,7 +30,8 @@ final class DraftJobHandler extends AbstractJobHandler
         $index = count(json_decode($row['results'],true,32,JSON_THROW_ON_ERROR));
         $reporter->setStage('drafts','Создание черновиков');
         $reporter->heartbeat();
-        $endpoint = \Yii::$app->params['aiJobEndpoint'];
+        $endpoint = \Yii::$app->params['aiJobEndpoint'] ?? null;
+        if (!DraftJob::enabled()) { throw new JobPermanentException('Черновики сайта не настроены.'); }
         $curl = curl_init($endpoint['url']);
         curl_setopt_array($curl, [
             CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>45,

@@ -2,6 +2,7 @@
 
 namespace skeeks\cms\ai;
 
+use skeeks\cms\ai\service\AiAccess;
 use skeeks\cms\ai\service\RunBridge;
 use skeeks\cms\mcp\controllers\BearerAuthenticatedController;
 use Yii;
@@ -28,11 +29,16 @@ final class ChatStoreController extends BearerAuthenticatedController
         $request = Yii::$app->request;
         Yii::$app->response->format = Response::FORMAT_JSON;
         Yii::$app->response->headers->set('Cache-Control', 'no-store');
-        $key = @file_get_contents(Yii::getAlias('@runtime/skeeks-ai-bridge.key'));
-        if (!$request->isPost || !$key || !hash_equals(trim($key), (string)$request->headers->get('X-Skeeks-AI-Bridge'))) {
+        if (!AiAccess::configured()) {
+            throw new NotFoundHttpException();
+        }
+        $key = AiAccess::bridgeKey();
+        if (!$request->isPost || !hash_equals($key, (string)$request->headers->get('X-Skeeks-AI-Bridge'))) {
             throw new ForbiddenHttpException();
         }
         $token = $this->authenticateBearer();
+        // The run's token is the employee's: losing the right stops the executor at its next call.
+        AiAccess::ensure();
         $scope = ['owner_id' => (int)Yii::$app->user->id, 'site_id' => (int)Yii::$app->skeeks->site->id];
         $data = json_decode($request->rawBody, true, 32, JSON_THROW_ON_ERROR);
         $db = Yii::$app->db;

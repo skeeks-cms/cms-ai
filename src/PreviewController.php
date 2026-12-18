@@ -13,7 +13,7 @@ final class PreviewController extends Controller
     {
         $ticket = (string)Yii::$app->request->headers->get('X-Skeeks-Preview');
         $site = (int)Yii::$app->skeeks->site->id;
-        if (!Yii::$app->request->isGet || !preg_match('/^[A-Za-z0-9_-]{48}$/D',$ticket) ||
+        if (!\skeeks\cms\ai\service\AiAccess::configured() || !Yii::$app->request->isGet || !preg_match('/^[A-Za-z0-9_-]{48}$/D',$ticket) ||
             Yii::$app->cache->get(['ai-preview',$ticket]) !== [$site,$id]) {
             throw new NotFoundHttpException();
         }

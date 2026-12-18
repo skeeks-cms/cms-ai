@@ -3,6 +3,7 @@
 namespace skeeks\cms\ai;
 
 use skeeks\cms\admin\themes\AdminTheme;
+use skeeks\cms\ai\service\AiAccess;
 use skeeks\cms\backend\widgets\BackendShellHeaderWidget;
 use skeeks\cms\models\CmsCompany;
 use skeeks\cms\widgets\admin\CrmCardBlocksWidget;
@@ -10,20 +11,30 @@ use yii\base\BootstrapInterface;
 use yii\base\Event;
 use yii\helpers\Html;
 
-final class StandChat implements BootstrapInterface
+/**
+ * Entry points of the SkeekS AI panel in the administration: the header button and the block
+ * of the company card. Both appear only for a user with the SkeekS AI right on an installation
+ * where SkeekS AI is set up (AiAccess::allowed()); the panel endpoints check the same.
+ */
+final class PanelBootstrap implements BootstrapInterface
 {
+    public const ROUTES = 'ai-panel/<action:api|sidebar|project-files|project-download|project-save|project-tree|project-upload|project-change>';
+
     public function bootstrap($app)
     {
-        $app->urlManager->addRules(['ai-panel/<action:api|sidebar|project-files|project-download|project-save|project-tree|project-upload|project-change>' => 'ai-panel/<action>'], false);
+        if (!AiAccess::configured()) {
+            return;
+        }
+        $app->urlManager->addRules([self::ROUTES => 'ai-panel/<action>'], false);
         Event::on(BackendShellHeaderWidget::class, BackendShellHeaderWidget::EVENT_BEFORE_RUN, static function ($event) {
             $header = $event->sender;
-            if ($header->view->theme instanceof AdminTheme && !\Yii::$app->user->isGuest) {
+            if ($header->view->theme instanceof AdminTheme && AiAccess::allowed()) {
                 self::assets();
                 $header->actions = self::button() . $header->actions;
             }
         });
         Event::on(CrmCardBlocksWidget::class, CrmCardBlocksWidget::EVENT_BLOCKS, static function ($event) {
-            if ($event->owner instanceof CmsCompany && $event->position === CrmCardBlocksWidget::POSITION_ASIDE) {
+            if ($event->owner instanceof CmsCompany && $event->position === CrmCardBlocksWidget::POSITION_ASIDE && AiAccess::allowed()) {
                 self::assets();
                 $event->blocks['skeeks-ai'] = self::button((int)$event->owner->id);
             }
