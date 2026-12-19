@@ -822,13 +822,16 @@ el("project").ontoggle=async()=>{
   const r=await fetch(endpoint("settings"));if(!r.ok)throw Error("Не удалось загрузить настройки.");
   const d=await r.json();revision=d.revision;
   el("rules").value=d.instructions;el("skills").value=d.skills;
+  const minutes=String(d.runMinutes||60),select=el("runMinutes");
+  if(![...select.options].some(o=>o.value===minutes))select.append(new Option(minutes+" минут",minutes));
+  select.value=minutes;select.disabled=!d.canEdit;
   el("global").textContent=[d.globalRules,...d.globalSkills].join("\n");
   el("saveRules").hidden=!d.canEdit;el("rules").readOnly=el("skills").readOnly=!d.canEdit;
  }catch(e){el("settingsStatus").textContent=e.message;}
 };
 el("saveRules").onclick=async()=>{
  try{
-  const r=await fetch(endpoint("settings"),{method:"POST",headers:{"content-type":"application/json","X-CSRF-Token":yii.getCsrfToken()},body:JSON.stringify({revision,instructions:el("rules").value,skills:el("skills").value})});
+  const r=await fetch(endpoint("settings"),{method:"POST",headers:{"content-type":"application/json","X-CSRF-Token":yii.getCsrfToken()},body:JSON.stringify({revision,instructions:el("rules").value,skills:el("skills").value,runMinutes:Number(el("runMinutes").value)})});
   const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка сохранения.");
   revision=d.revision;el("settingsStatus").textContent="Настройки сохранены.";
  }catch(e){el("settingsStatus").textContent=e.message;}

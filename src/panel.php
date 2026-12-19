@@ -61,6 +61,7 @@ $icon = static function (string $path): string {
 <details class="sx-ai-side-section" id="sx-ai-project"><summary><span class="sx-ai-row-title">Память и навыки сайта</span><span class="sx-ai-row-value"></span></summary>
 <label>Особенности сайта<textarea class="form-control" id="sx-ai-rules" maxlength="12000" rows="5"></textarea></label>
 <label>Навыки сайта<textarea class="form-control" id="sx-ai-skills" maxlength="12000" rows="5" placeholder="## Название навыка&#10;Когда и как его применять"></textarea></label>
+<label>Срок поручения<select class="form-control" id="sx-ai-runMinutes"><option value="30">30 минут</option><option value="60" selected>60 минут</option><option value="90">90 минут</option><option value="120">120 минут</option></select></label>
 <button class="sx-button sx-button--secondary" type="button" id="sx-ai-saveRules" hidden>Сохранить для сайта</button><p id="sx-ai-settingsStatus" role="status"></p>
 <details><summary>Общие правила и навыки SkeekS</summary><pre id="sx-ai-global"></pre></details>
 </details>
