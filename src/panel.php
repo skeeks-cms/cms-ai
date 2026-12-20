@@ -6,7 +6,7 @@ $icon = static function (string $path): string {
     return '<svg class="sx-ai-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="' . $path . '"/></svg>';
 };
 ?>
-<dialog class="sx-ai-panel" data-project-write="<?= (int)\skeeks\cms\ai\ProjectFiles::allowed(true) ?>" aria-label="SkeekS AI">
+<dialog class="sx-ai-panel" aria-label="SkeekS AI">
 <header>
 <button type="button" class="sx-ai-iconbtn" id="sx-ai-toggleChats" aria-expanded="false" aria-controls="sx-ai-sidebar" title="Чаты"><?= $icon('M4 6h16M4 12h16M4 18h16') ?><span>Чаты</span></button>
 <strong>SkeekS AI</strong>
@@ -22,12 +22,13 @@ $icon = static function (string $path): string {
 <div id="sx-ai-listStatus" role="status"></div>
 <div id="sx-ai-chats"></div>
 </nav>
-<section class="sx-ai-conversation" aria-label="Переписка" data-sx-attach-zone><div class="sx-ai-dropzone" aria-hidden="true"><div><?= $icon('M12 16V4M7 9l5-5 5 5M5 20h14') ?><strong>Отпустите, чтобы прикрепить</strong><span>До 4 файлов, вместе до 4 МБ</span></div></div><div id="sx-ai-scroll"><h2 id="sx-ai-title"></h2><p id="sx-ai-context"></p><section id="sx-ai-messages" aria-live="polite"></section><aside hidden id="sx-ai-preview" class="sx-ai-pending"><strong>Действие в CRM</strong><div class="sx-ai-pending-body"></div><div class="sx-ai-actions"><button type="button" class="sx-button sx-button--primary" id="sx-ai-confirm">Подтвердить</button><button type="button" class="sx-button sx-button--secondary" id="sx-ai-reject">Отклонить</button></div></aside></div><div class="sx-ai-composer">
+<section class="sx-ai-conversation" aria-label="Переписка" data-sx-attach-zone><div class="sx-ai-dropzone" aria-hidden="true"><div><?= $icon('M12 16V4M7 9l5-5 5 5M5 20h14') ?><strong>Отпустите, чтобы прикрепить</strong><span>До 4 файлов, каждый до 25 МБ</span></div></div><div id="sx-ai-scroll"><h2 id="sx-ai-title"></h2><p id="sx-ai-context"></p><section id="sx-ai-messages" aria-live="polite"></section><aside hidden id="sx-ai-preview" class="sx-ai-pending"><strong>Действие в CRM</strong><div class="sx-ai-pending-body"></div><div class="sx-ai-actions"><button type="button" class="sx-button sx-button--primary" id="sx-ai-confirm">Подтвердить</button><button type="button" class="sx-button sx-button--secondary" id="sx-ai-reject">Отклонить</button></div></aside><aside hidden id="sx-ai-proposal" class="sx-ai-pending sx-ai-proposal"><strong>Агент предлагает перенести файлы в проект</strong><p class="sx-ai-proposal-text"></p><p class="sx-ai-note">Проект не изменится, пока вы не подтвердите перенос.</p><div class="sx-ai-actions"><button type="button" class="sx-button sx-button--primary" id="sx-ai-proposalTransfer">Посмотреть и перенести</button><button type="button" class="sx-button sx-button--secondary" id="sx-ai-proposalDismiss">Отклонить</button></div></aside></div><div class="sx-ai-composer">
+<div id="sx-ai-wsbar" class="sx-ai-wsbar" hidden><?= $icon('M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z') ?><span class="sx-ai-wsbar-text"></span><button type="button" class="sx-ai-iconbtn" id="sx-ai-wsFiles"><span>Файлы черновика</span></button><button type="button" class="sx-ai-iconbtn" id="sx-ai-wsTransfer"><span>Перенести в проект…</span></button></div>
 <div id="sx-ai-queue" class="sx-ai-queue" hidden><span class="sx-ai-queue-label">В очереди:</span> <span id="sx-ai-queueText"></span><button type="button" class="sx-ai-iconbtn" id="sx-ai-queueSend" title="Передать сообщение агенту сейчас, не дожидаясь ответа"><?= $icon('M12 19V5M6 11l6-6 6 6') ?><span>Дослать сейчас</span></button><button type="button" class="sx-ai-iconbtn" id="sx-ai-queueCancel" title="Убрать из очереди"><?= $icon('M6 6l12 12M18 6L6 18') ?><span>Убрать</span></button></div>
 <form class="sx-ai-box">
-<?= AttachmentsInputWidget::widget(['name' => 'uploads', 'maxSize' => 4194304, 'options' => ['id' => 'sx-ai-files']]) ?>
+<?= AttachmentsInputWidget::widget(['name' => 'uploads', 'maxSize' => \skeeks\cms\ai\service\Workspace::MAX_ATTACHMENT, 'options' => ['id' => 'sx-ai-files']]) ?>
 <div class="sx-ai-box-row">
-<button type="button" class="sx-ai-round" data-sx-attach-open="sx-ai-files" title="Прикрепить файлы: до 4, вместе до 4 МБ. Можно перетащить или вставить из буфера" aria-label="Прикрепить файлы"><?= $icon('M12 5v14M5 12h14') ?></button>
+<button type="button" class="sx-ai-round" data-sx-attach-open="sx-ai-files" title="Прикрепить файлы: до 4, каждый до 25 МБ. Можно перетащить или вставить из буфера" aria-label="Прикрепить файлы"><?= $icon('M12 5v14M5 12h14') ?></button>
 <?= RichTextInputWidget::widget([
     'name' => 'message', 'options' => ['id' => 'sx-ai-message'],
     'preset' => 'basic', 'tools' => [], 'paragraph' => 'div', 'minHeight' => 24,

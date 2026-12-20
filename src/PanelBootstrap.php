@@ -18,7 +18,7 @@ use yii\helpers\Html;
  */
 final class PanelBootstrap implements BootstrapInterface
 {
-    public const ROUTES = 'ai-panel/<action:api|sidebar|project-files|project-download|project-save|project-tree|project-upload|project-change>';
+    public const ROUTES = 'ai-panel/<action:api|sidebar|files>';
 
     public function bootstrap($app)
     {

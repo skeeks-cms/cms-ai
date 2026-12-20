@@ -21,40 +21,46 @@ let chatId=null,context="",pending=null,run=null,lastEventId=0,pollTimer=null,bu
 const active=r=>r && ["queued","running"].includes(r.status);
 // Short value at the right of a side panel row (like the Claude side panel).
 const rowValue=(id,...content)=>el(id).querySelector(".sx-ai-row-value").replaceChildren(...content);
-async function saveProjectFile(file, ownerChat){
- const response=await fetch("/ai-panel/project-save",{method:"POST",
-  headers:{"Content-Type":"application/json","X-CSRF-Token":yii.getCsrfToken(),"X-Skeeks-AI-Chat":String(ownerChat)},
-  body:JSON.stringify({files:[file]})});
- if(!response.ok){
-  if(response.status===409)throw Error("Файл уже изменён. Откройте его актуальную версию.");
-  if(response.status===403)throw Error("Нет права записи в проект.");
-  throw Error("Не удалось сохранить файл в проект.");
- }
-}
 function actionButton(label,fn){
  const button=document.createElement("button");
  button.type="button";button.className="sx-button sx-button--secondary";button.textContent=label;button.onclick=fn;
  return button;
 }
-// File manager of the shared project files: a drawer over the chat with a folder tree, the files of a folder,
-// preview and editing. Files live in the central service; the site checks the rights.
+// «Файлы проекта»: a drawer over the chat with three tabs — the project, the chat's draft and its changes against the
+// project. The files live in real folders of the executor; the site checks the rights of every operation and shows
+// only paths relative to the project (skeeks/cms-ai-service Workspace).
 const folder=el("folder");
-const canWrite=panel.dataset.projectWrite==="1";
-const fm={items:[],cwd:"",file:null,box:null,busy:false};
+const fm={scope:"project",items:[],cwd:"",file:null,box:null,offline:false,canWrite:false,draft:true,diff:null,select:null,divergence:null,refreshing:null};
 const fmSvg=d=>{const s=document.createElementNS("http://www.w3.org/2000/svg","svg");s.setAttribute("viewBox","0 0 24 24");s.setAttribute("aria-hidden","true");
  const p=document.createElementNS("http://www.w3.org/2000/svg","path");p.setAttribute("d",d);s.append(p);return s;};
 const fmIcons={dir:"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",file:"M7 3h7l5 5v13H7zM14 3v5h5",
- image:"M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4",code:"M9 8l-4 4 4 4M15 8l4 4-4 4",up:"M12 19V5M5 12l7-7 7 7",plus:"M12 5v14M5 12h14",close:"M6 6l12 12M18 6L6 18",more:"M5 12h.01M12 12h.01M19 12h.01"};
+ image:"M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4",code:"M9 8l-4 4 4 4M15 8l4 4-4 4",up:"M12 19V5M5 12l7-7 7 7",plus:"M12 5v14M5 12h14",close:"M6 6l12 12M18 6L6 18",more:"M5 12h.01M12 12h.01M19 12h.01",
+ zip:"M12 3v12M7 10l5 5 5-5M5 21h14",sync:"M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2M20 4v5h-5M4 20v-5h5",send:"M5 12h14M13 6l6 6-6 6"};
 const fmKind=p=>/\.(png|jpe?g|webp|gif|svg)$/i.test(p)?"image":/\.(html?|css|js|json|md|txt|xml|svg|php)$/i.test(p)?"code":"file";
-const fmText=p=>/\.(html?|css|js|json|md|txt|xml|svg|csv)$/i.test(p);
+const fmText=p=>/\.(html?|css|js|mjs|json|md|txt|xml|svg|csv|yml|yaml|php|py|sh|sql|ini|conf)$/i.test(p);
+const fmImage={png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp",gif:"image/gif"};
 const fmParent=p=>p.includes("/")?p.slice(0,p.lastIndexOf("/")):"";
 const fmName=p=>p.slice(p.lastIndexOf("/")+1);
 const fmJoin=(dir,name)=>dir?dir+"/"+name:name;
 const fmSize=b=>b<1024?b+" Б":b<1048576?(b/1024).toLocaleString("ru-RU",{maximumFractionDigits:1})+" КБ":(b/1048576).toLocaleString("ru-RU",{maximumFractionDigits:1})+" МБ";
 const fmDate=t=>t?new Date(t*1000).toLocaleString("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"";
+const fmOps={add:"Новый",modify:"Изменён",delete:"Удалён"};
+const filesUrl=(op,params={})=>{
+ const url=new URL("/ai-panel/files",location.origin);url.searchParams.set("op",op);
+ for(const [k,v] of Object.entries(params))if(v!==null && v!==undefined && v!=="")url.searchParams.set(k,v);
+ return url;
+};
+const fmChat=()=>fm.scope==="project"?null:chatId;
+async function fmFetch(url,options){
+ const r=await fetch(url,options);
+ const d=await r.json().catch(()=>({}));
+ if(!r.ok)throw Error(d.error||d.message||(r.status===403?"Нет прав на файлы проекта.":"Не удалось выполнить действие."));
+ return d;
+}
+const fmPost=(op,body)=>fmFetch(filesUrl(op),{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":yii.getCsrfToken()},body:JSON.stringify(body)});
 function fmFolders(){
  const set=new Set();
- for(const i of fm.items){let p=i.dir?i.path:fmParent(i.path);while(p){set.add(p);p=fmParent(p);}}
+ for(const i of fm.items){let p=fmParent(i.path);while(p){set.add(p);p=fmParent(p);}}
  return set;
 }
 function fmBtn(label,icon,fn,cls=""){
@@ -62,79 +68,73 @@ function fmBtn(label,icon,fn,cls=""){
  if(icon)b.append(fmSvg(fmIcons[icon]));
  const t=document.createElement("span");t.textContent=label;b.append(t);b.onclick=fn;return b;
 }
-function fmStatus(text,error){const s=fm.box.querySelector(".sx-ai-fm-status");s.textContent=text||"";s.classList.toggle("is-error",!!error);}
-async function fmFetch(url,options){
- const r=await fetch(url,options);
- const d=await r.json().catch(()=>({}));
- if(!r.ok)throw Error(r.status===403?"Нет прав на файлы проекта.":d.message||d.error||"Не удалось выполнить действие.");
- return d;
-}
+function fmStatus(text,error){const s=fm.box?.querySelector(".sx-ai-fm-status");if(!s)return;s.textContent=text||"";s.classList.toggle("is-error",!!error);}
+const fmEditable=()=>fm.scope==="draft"?!!chatId:fm.canWrite;
 async function fmLoad(){
+ const scope=fm.scope;
  try{
-  fm.items=(await fmFetch("/ai-panel/project-tree")).items;
-  rowValue("folder",String(fm.items.filter(i=>!i.dir).length||""));
-  if(fm.cwd && !fmFolders().has(fm.cwd))fm.cwd="";
+  if(scope==="changes"){fm.diff=chatId?await fmFetch(filesUrl("diff",{chat:chatId})):null;}
+  else{
+   const d=await fmFetch(filesUrl("list",{chat:scope==="draft"?chatId:null}));
+   if(scope!==fm.scope)return;
+   fm.items=d.files||[];fm.draft=d.draft!==false;fm.offline=!!d.offline;
+   if(scope==="project"){fm.canWrite=!!d.canWrite;rowValue("folder",String(fm.items.length||""));}
+  }
+  if(scope!==fm.scope)return;
+  if(fm.cwd && fm.scope!=="changes" && !fmFolders().has(fm.cwd))fm.cwd="";
   if(fm.file && !fm.items.some(i=>i.path===fm.file.path))fm.file=null;
   if(fm.box && !fm.box.hidden)fmRender();
- }catch(e){if(fm.box)fmStatus(e.message,true);}
-}
-async function fmChange(body,done){
- try{fmStatus("Сохраняю…");await fmFetch("/ai-panel/project-change",{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":yii.getCsrfToken()},body:JSON.stringify(body)});
-  fmStatus(done);await fmLoad();}
- catch(e){fmStatus(e.message,true);}
+ }catch(e){if(scope===fm.scope && fm.box){fm.items=[];fm.diff=null;fmRender();fmStatus(e.message,true);}}
 }
 async function fmUpload(files){
- if(!canWrite){fmStatus("Нет права записи в проект.",true);return;}
+ if(fm.scope==="changes")return;
+ if(!fmEditable()){fmStatus("Нет права загружать файлы в проект.",true);return;}
  let ok=0;
  for(const file of files){
-  const path=fmJoin(fm.cwd,file.name),current=fm.items.find(i=>i.path===path && !i.dir);
-  const form=new FormData();form.append("file",file);form.append("path",path);form.append("revision",current?.revision||"");
-  try{fmStatus("Загружаю "+file.name+"…");await fmFetch("/ai-panel/project-upload",{method:"POST",headers:{"X-CSRF-Token":yii.getCsrfToken()},body:form});ok++;}
+  const path=fmJoin(fm.cwd,file.name),current=fm.items.find(i=>i.path===path);
+  const form=new FormData();form.append("file",file);form.append("path",path);form.append("expect",current?.sha||"none");
+  if(fmChat())form.append("chat",fmChat());
+  try{fmStatus("Загружаю "+file.name+"…");await fmFetch(filesUrl("upload"),{method:"POST",headers:{"X-CSRF-Token":yii.getCsrfToken()},body:form});ok++;}
   catch(e){fmStatus(file.name+": "+e.message,true);await fmLoad();return;}
  }
  fmStatus(ok===1?"Файл загружен.":"Загружено файлов: "+ok+".");await fmLoad();
 }
-// Inline name field in place of a row title: Enter saves, Esc cancels.
-function fmAskName(anchor,value,save){
- const input=document.createElement("input");input.className="form-control sx-ai-fm-name";input.value=value;
- const restore=()=>input.replaceWith(anchor);
- input.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();const v=input.value.trim();restore();if(v && v!==value)save(v);}
-  if(e.key==="Escape"){e.preventDefault();e.stopPropagation();restore();}};
- // Leaving the browser window keeps the field; a click elsewhere on the page cancels it.
- input.onblur=()=>{setTimeout(()=>{if(input.isConnected && document.hasFocus() && document.activeElement!==input)restore();},0);};
- anchor.replaceWith(input);input.focus();input.select();
+async function fmDelete(path){
+ try{fmStatus("Удаляю…");await fmPost("delete",{path,chat:fmChat()});fm.file=null;fmStatus("Удалено.");await fmLoad();}
+ catch(e){fmStatus(e.message,true);}
 }
-function fmRowMenu(item,row,title){
+function fmRowMenu(item,row){
  closeMenu();
  menu=document.createElement("div");menu.className="sx-ai-menu";menu.setAttribute("role","menu");menu.owner=row.querySelector(".sx-ai-fm-more");
  const fill=(...items)=>{menu.replaceChildren(...items);menu.querySelector("button")?.focus();};
  const main=()=>fill(
-  ...(item.dir?[menuItem("Открыть",()=>{closeMenu();fm.cwd=item.path;fm.file=null;fmRender();})]:[menuItem("Открыть",()=>{closeMenu();fmOpen(item);}),
-   menuItem("Скачать",()=>{closeMenu();location.href="/ai-panel/project-download?path="+encodeURIComponent(item.path);})]),
-  ...(canWrite?[menuItem("Переименовать",()=>{closeMenu();fmAskName(title,fmName(item.path),v=>fmChange({op:"move",from:item.path,to:fmJoin(fmParent(item.path),v)},"Переименовано."));}),
-   menuItem("Переместить в папку…",()=>{closeMenu();fmAskName(title,fmParent(item.path),v=>fmChange({op:"move",from:item.path,to:fmJoin(v.replace(/^\/+|\/+$/g,""),fmName(item.path))},"Перемещено."));}),
-   menuItem("Удалить",confirm,true)]:[]));
+  ...(item.dir?[menuItem("Открыть",()=>{closeMenu();fm.cwd=item.path;fm.file=null;fmRender();}),
+   menuItem("Скачать архивом",()=>{closeMenu();location.href=filesUrl("archive",{path:item.path,chat:fmChat()});})]
+   :[menuItem("Открыть",()=>{closeMenu();fmOpen(item);}),menuItem("Скачать",()=>{closeMenu();location.href=filesUrl("read",{path:item.path,chat:fmChat()});})]),
+  ...(fmEditable()?[menuItem("Удалить",confirm,true)]:[]));
  const confirm=()=>{
   const text=document.createElement("p");text.textContent=item.dir?"Удалить папку «"+fmName(item.path)+"» со всем содержимым?":"Удалить файл «"+fmName(item.path)+"»?";
-  fill(text,menuItem("Удалить",()=>{closeMenu();fmChange({op:"delete",items:[item.dir?{path:item.path}:{path:item.path,revision:item.revision}]},"Удалено.");},true),menuItem("Отмена",main));
+  fill(text,menuItem("Удалить",()=>{closeMenu();fmDelete(item.path);},true),menuItem("Отмена",main));
  };
  main();row.append(menu);menu.owner?.setAttribute("aria-expanded","true");
 }
 function fmCrumbs(){
  const nav=document.createElement("nav");nav.className="sx-ai-fm-crumbs";nav.setAttribute("aria-label","Путь");
+ if(fm.scope==="changes"){nav.append(Object.assign(document.createElement("strong"),{textContent:"Изменения черновика против проекта"}));return nav;}
  const parts=fm.cwd?fm.cwd.split("/"):[];
- const go=(path)=>{const b=document.createElement("button");b.type="button";b.textContent=path===""?"Проект":fmName(path);b.onclick=()=>{fm.cwd=path;fm.file=null;fmRender();};return b;};
+ const go=(path)=>{const b=document.createElement("button");b.type="button";b.textContent=path===""?(fm.scope==="draft"?"Черновик чата":"Проект"):fmName(path);b.onclick=()=>{fm.cwd=path;fm.file=null;fmRender();};return b;};
  nav.append(go(""));
  parts.forEach((_,i)=>{nav.append(Object.assign(document.createElement("span"),{textContent:"/"}),go(parts.slice(0,i+1).join("/")));});
  if(fm.file)nav.append(Object.assign(document.createElement("span"),{textContent:"/"}),Object.assign(document.createElement("strong"),{textContent:fmName(fm.file.path)}));
  return nav;
 }
 function fmTree(){
- const folders=[...fmFolders()].sort((a,b)=>a.localeCompare(b,"ru"));
  const list=document.createElement("ul");
+ if(fm.scope==="changes")return list;
+ const folders=[...fmFolders()].sort((a,b)=>a.localeCompare(b,"ru"));
  const item=(path,depth)=>{
   const li=document.createElement("li"),b=document.createElement("button");b.type="button";
-  b.style.paddingInlineStart=(.5+depth*.9)+"rem";b.append(fmSvg(fmIcons.dir),document.createTextNode(path===""?"Проект":fmName(path)));
+  b.style.paddingInlineStart=(.5+depth*.9)+"rem";b.append(fmSvg(fmIcons.dir),document.createTextNode(path===""?(fm.scope==="draft"?"Черновик":"Проект"):fmName(path)));
   if(path===fm.cwd)b.setAttribute("aria-current","true");
   b.onclick=()=>{fm.cwd=path;fm.file=null;fmRender();};
   li.append(b);return li;
@@ -143,55 +143,61 @@ function fmTree(){
  for(const f of folders)list.append(item(f,f.split("/").length));
  return list;
 }
+function fmEmpty(text){return Object.assign(document.createElement("p"),{className:"sx-ai-note sx-ai-fm-empty",textContent:text});}
 function fmList(){
- const folders=[...fmFolders()].filter(f=>fmParent(f)===fm.cwd).sort((a,b)=>a.localeCompare(b,"ru"));
- const files=fm.items.filter(i=>!i.dir && fmParent(i.path)===fm.cwd).sort((a,b)=>a.path.localeCompare(b.path,"ru"));
  const wrap=document.createElement("div");wrap.className="sx-ai-fm-list";
+ if(fm.scope==="draft" && (!chatId || !fm.draft)){wrap.append(fmEmpty(chatId?"Черновик появится после первого поручения в этом чате.":"Откройте чат, чтобы увидеть его черновик."));return wrap;}
+ if(fm.offline)wrap.append(Object.assign(document.createElement("p"),{className:"sx-ai-note sx-ai-fm-offline",textContent:"Исполнитель SkeekS AI сейчас недоступен: показан последний известный список, открыть и изменить файлы нельзя."}));
+ const folders=[...fmFolders()].filter(f=>fmParent(f)===fm.cwd).sort((a,b)=>a.localeCompare(b,"ru"));
+ const files=fm.items.filter(i=>fmParent(i.path)===fm.cwd).sort((a,b)=>a.path.localeCompare(b.path,"ru"));
  if(!folders.length && !files.length){
-  wrap.append(Object.assign(document.createElement("p"),{className:"sx-ai-note sx-ai-fm-empty",
-   textContent:canWrite?"Папка пуста. Перетащите сюда файлы или нажмите «Загрузить».":"Папка пуста."}));
+  wrap.append(fmEmpty(fm.cwd?"Папка пуста.":fm.scope==="draft"?"В черновике пока нет файлов.":fmEditable()?"В проекте пока нет файлов. Перетащите сюда файлы или нажмите «Загрузить».":"В проекте пока нет файлов."));
   return wrap;
  }
- const entries=[...folders.map(p=>{const i=fm.items.find(x=>x.path===p);return {path:p,dir:true,size:0,updated_at:i?.updated_at||0};}),...files];
- for(const item of entries){
+ for(const item of [...folders.map(p=>({path:p,dir:true,size:0})),...files]){
   const row=document.createElement("div");row.className="sx-ai-fm-row";
   const open=document.createElement("button");open.type="button";open.className="sx-ai-fm-open";
   open.append(fmSvg(fmIcons[item.dir?"dir":fmKind(item.path)]),Object.assign(document.createElement("span"),{textContent:fmName(item.path)}));
   open.onclick=()=>{if(item.dir){fm.cwd=item.path;fm.file=null;fmRender();}else fmOpen(item);};
   const size=Object.assign(document.createElement("span"),{className:"sx-ai-fm-meta",textContent:item.dir?"":fmSize(item.size)});
-  const date=Object.assign(document.createElement("span"),{className:"sx-ai-fm-meta",textContent:fmDate(item.updated_at)});
+  const date=Object.assign(document.createElement("span"),{className:"sx-ai-fm-meta",textContent:item.updated_at?fmDate(item.updated_at):""});
+  if(item.user)date.title="Изменил: "+item.user;
   const more=document.createElement("button");more.type="button";more.className="sx-ai-iconbtn sx-ai-fm-more";more.title="Действия";
   more.setAttribute("aria-haspopup","menu");more.setAttribute("aria-expanded","false");more.append(fmSvg(fmIcons.more));
-  more.onclick=e=>{e.stopPropagation();if(menu?.owner===more){closeMenu();return;}fmRowMenu(item,row,open);};
+  more.onclick=e=>{e.stopPropagation();if(menu?.owner===more){closeMenu();return;}fmRowMenu(item,row);};
+  if(fm.offline)more.hidden=true;
   row.append(open,size,date,more);wrap.append(row);
  }
  return wrap;
 }
 async function fmOpen(item){
+ if(fm.offline)return;
  fm.file=item;fmRender();
  const view=fm.box.querySelector(".sx-ai-fm-main");
  try{
-  const r=await fetch("/ai-panel/project-download?path="+encodeURIComponent(item.path));
-  if(!r.ok)throw Error("Не удалось открыть файл.");
-  const blob=await r.blob();
+  const r=await fetch(filesUrl("read",{path:item.path,chat:fmChat()}));
+  if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.error||"Не удалось открыть файл.");}
+  const sha=r.headers.get("X-Skeeks-AI-Sha")||item.sha;
+  const buffer=await r.arrayBuffer();
   if(fm.file!==item)return;
   const body=document.createElement("div");body.className="sx-ai-fm-preview";
   const actions=document.createElement("div");actions.className="sx-ai-fm-actions";
-  actions.append(fmBtn("К папке","up",()=>{fm.file=null;fmRender();}),fmBtn("Скачать","",()=>{location.href="/ai-panel/project-download?path="+encodeURIComponent(item.path);}));
-  if(fmKind(item.path)==="image" && !/\.svg$/i.test(item.path)){
-   const img=document.createElement("img");img.alt=fmName(item.path);img.src=URL.createObjectURL(blob);body.append(img);
+  actions.append(fmBtn("К папке","up",()=>{fm.file=null;fmRender();}),fmBtn("Скачать","",()=>{location.href=filesUrl("read",{path:item.path,chat:fmChat()});}));
+  const ext=item.path.split(".").pop().toLowerCase();
+  if(fmImage[ext]){
+   const img=document.createElement("img");img.alt=fmName(item.path);img.src=URL.createObjectURL(new Blob([buffer],{type:fmImage[ext]}));body.append(img);
   }else if(fmText(item.path)){
-   const text=await blob.text();
+   const text=new TextDecoder().decode(buffer);
    if(/\.html?$/i.test(item.path)){
-    // Rendered page without scripts or access to the admin: an isolated frame.
+    // The page without scripts and without access to the administration: an isolated frame.
     const frame=document.createElement("iframe");frame.setAttribute("sandbox","");frame.title=fmName(item.path);frame.srcdoc=text;
     const code=Object.assign(document.createElement("pre"),{textContent:text});code.hidden=true;
     actions.append(fmBtn("Код","code",e=>{const show=code.hidden;code.hidden=!show;frame.hidden=show;e.currentTarget.querySelector("span").textContent=show?"Страница":"Код";}));
     body.append(frame,code);
    }else body.append(Object.assign(document.createElement("pre"),{textContent:text}));
-   if(canWrite)actions.append(fmBtn("Редактировать","",()=>fmEdit(item,text)));
-  }else body.append(Object.assign(document.createElement("p"),{className:"sx-ai-note",textContent:"Просмотр этого типа файлов недоступен, его можно скачать."}));
-  const info=Object.assign(document.createElement("p"),{className:"sx-ai-note",textContent:fmSize(item.size)+" · изменён "+fmDate(item.updated_at)});
+   if(fmEditable())actions.append(fmBtn("Редактировать","",()=>fmEdit({...item,sha},text)));
+  }else body.append(fmEmpty("Просмотр этого типа файлов недоступен, его можно скачать."));
+  const info=Object.assign(document.createElement("p"),{className:"sx-ai-note",textContent:[fmSize(buffer.byteLength),item.updated_at?"изменён "+fmDate(item.updated_at):"",item.user?item.user:""].filter(Boolean).join(" · ")});
   view.replaceChildren(actions,info,body);
  }catch(e){fmStatus(e.message,true);}
 }
@@ -200,17 +206,143 @@ function fmEdit(item,text){
  const field=document.createElement("textarea");field.className="form-control sx-ai-fm-editor";field.value=text;field.spellcheck=false;field.setAttribute("aria-label",item.path);
  const actions=document.createElement("div");actions.className="sx-ai-fm-actions";
  actions.append(fmBtn("Сохранить","",async()=>{
-  try{fmStatus("Сохраняю…");await saveProjectFile({path:item.path,revision:item.revision,text:field.value},chatId);fmStatus("Сохранено.");
+  const form=new FormData();form.append("file",new Blob([field.value],{type:"text/plain"}),fmName(item.path));form.append("path",item.path);form.append("expect",item.sha||"");
+  if(fmChat())form.append("chat",fmChat());
+  try{fmStatus("Сохраняю…");await fmFetch(filesUrl("upload"),{method:"POST",headers:{"X-CSRF-Token":yii.getCsrfToken()},body:form});fmStatus("Сохранено.");
    await fmLoad();const fresh=fm.items.find(i=>i.path===item.path);if(fresh)fmOpen(fresh);}
   catch(e){fmStatus(e.message,true);}
  },"sx-ai-fm-primary"),fmBtn("Отмена","",()=>fmOpen(item)));
  view.replaceChildren(actions,field);field.focus();
 }
+// «Изменения»: what the draft changed against the project, «Перенести в проект» with a choice of files and of the
+// version of every diverged file, «Обновить из проекта».
+function fmWho(f){
+ return "Изменён в проекте"+(f.user?": "+f.user:"")+(f.at?", "+fmDate(f.at):"")+(f.chat?", в чате «"+f.chat+"»":f.otherChat?", в другом чате":"");
+}
+function fmChanges(){
+ const wrap=document.createElement("div");wrap.className="sx-ai-fm-list sx-ai-fm-changes";
+ if(!chatId){wrap.append(fmEmpty("Откройте чат, чтобы увидеть изменения его черновика."));return wrap;}
+ const d=fm.diff;
+ if(!d){wrap.append(fmEmpty("Загружаю…"));return wrap;}
+ if(!d.draft){wrap.append(fmEmpty("Черновик появится после первого поручения в этом чате."));return wrap;}
+ const pending=d.files.filter(f=>!f.same);
+ const proposal=d.proposal;
+ if(fm.select===null)fm.select=new Set(proposal?.files?.length?pending.map(f=>f.path).filter(p=>proposal.files.includes(p)):pending.map(f=>f.path));
+ const actions=document.createElement("div");actions.className="sx-ai-fm-actions";
+ const canTransfer=!!current?.workspace?.canTransfer;
+ if(proposal){
+  const note=document.createElement("p");note.className="sx-ai-fm-proposal";
+  note.textContent="Агент предлагает перенести в проект"+(proposal.files.length?": "+proposal.files.join(", "):" все изменения черновика")+(proposal.note?". "+proposal.note:"");
+  wrap.append(note);
+ }
+ // While versions are being chosen, the buttons of that choice are the only ones.
+ if(pending.length && canTransfer && !fm.divergence && !fm.refreshing)actions.append(fmBtn("Перенести выбранные в проект","send",()=>fmTransfer(),"sx-ai-fm-primary"));
+ if(!fm.divergence && !fm.refreshing)actions.append(fmBtn("Обновить из проекта","sync",()=>fmRefresh()));
+ if(proposal)actions.append(fmBtn("Отклонить предложение агента","close",async()=>{try{await fmPost("dismiss",{chat:chatId});fmStatus("Предложение отклонено.");await refreshChat();await fmLoad();}catch(e){fmStatus(e.message,true);}}));
+ wrap.append(actions);
+ const facts=[pending.length?"Изменено в черновике: "+pending.length:"В черновике нет своих изменений",d.projectChanged?"в проекте с тех пор изменений: "+d.projectChanged:"",
+  d.diverged.length?"расхождений: "+d.diverged.length:""].filter(Boolean).join(" · ");
+ wrap.append(Object.assign(document.createElement("p"),{className:"sx-ai-note",textContent:facts+(canTransfer||!pending.length?"":". Переносить в проект может сотрудник с правом записи в файлы сайта.")}));
+ if(fm.refreshing)wrap.append(fmResolve(fm.refreshing,true));
+ if(fm.divergence)wrap.append(fmResolve(fm.divergence,false));
+ for(const f of d.files){
+  const row=document.createElement("div");row.className="sx-ai-fm-row sx-ai-fm-change";
+  const pick=document.createElement("input");pick.type="checkbox";pick.checked=!f.same && fm.select.has(f.path);pick.disabled=f.same || !canTransfer;
+  pick.setAttribute("aria-label","Перенести "+f.path);
+  pick.onchange=()=>{if(pick.checked)fm.select.add(f.path);else fm.select.delete(f.path);};
+  const open=document.createElement("button");open.type="button";open.className="sx-ai-fm-open";
+  open.append(fmSvg(fmIcons[fmKind(f.path)]),Object.assign(document.createElement("span"),{textContent:f.path}));
+  open.onclick=()=>fmPatch(f);
+  const badge=Object.assign(document.createElement("span"),{className:"sx-ai-fm-badge is-"+(f.same?"same":d.diverged.includes(f.path)?"diverged":f.op),
+   textContent:f.same?"Уже в проекте":d.diverged.includes(f.path)?"Изменён и в проекте":fmOps[f.op]||f.op});
+  row.append(pick,open,badge,Object.assign(document.createElement("span"),{className:"sx-ai-fm-meta",textContent:f.op==="delete"?"":fmSize(f.size)}));
+  wrap.append(row);
+ }
+ if(!d.files.length)wrap.append(fmEmpty("В черновике нет изменений против проекта."));
+ return wrap;
+}
+// Diverged files: the employee chooses the version of each one before the transfer (or the refresh) is repeated.
+function fmResolve(state,refresh){
+ const box=document.createElement("section");box.className="sx-ai-fm-resolve";
+ box.append(Object.assign(document.createElement("strong"),{textContent:refresh?"Пока вы работали, в проекте изменились эти файлы. Что оставить в черновике?":"Пока вы работали, в проекте изменились эти файлы — в них есть и ваши правки. Что перенести?"}));
+ const options=refresh?[["mine","Оставить мои"],["project","Взять проектные"],["agent","Поручить агенту совместить"]]:[["mine","Оставить мои"],["project","Оставить проектные"]];
+ for(const f of state.files){
+  const row=document.createElement("fieldset");row.className="sx-ai-fm-choice";
+  row.append(Object.assign(document.createElement("legend"),{textContent:f.path}),Object.assign(document.createElement("p"),{className:"sx-ai-note",textContent:fmWho(f)}));
+  for(const [value,label] of options){
+   const l=document.createElement("label"),r=document.createElement("input");r.type="radio";r.name=(refresh?"r-":"t-")+f.path;r.value=value;
+   r.checked=state.choice[f.path]===value;r.onchange=()=>{state.choice[f.path]=value;};
+   l.append(r,document.createTextNode(" "+label));row.append(l);
+  }
+  const look=document.createElement("button");look.type="button";look.className="sx-ai-linkbtn";look.textContent="Посмотреть разницу";look.onclick=()=>fmPatch({path:f.path,op:"modify",kind:"text"});
+  row.append(look);box.append(row);
+ }
+ const go=fmBtn(refresh?"Обновить с выбранными версиями":"Перенести с выбранными версиями",refresh?"sync":"send",()=>refresh?fmRefresh():fmTransfer(),"sx-ai-fm-primary");
+ box.append(go,fmBtn("Отмена","",()=>{if(refresh)fm.refreshing=null;else fm.divergence=null;fmRender();}));
+ return box;
+}
+async function fmPatch(f){
+ const view=fm.box.querySelector(".sx-ai-fm-main");
+ const actions=document.createElement("div");actions.className="sx-ai-fm-actions";
+ actions.append(fmBtn("К изменениям","up",()=>fmRender()),fmBtn("Открыть файл черновика","",()=>{fm.scope="draft";fm.file=null;fmTabs();fmLoad().then(()=>{const i=fm.items.find(x=>x.path===f.path);if(i)fmOpen(i);});}));
+ view.replaceChildren(actions,fmEmpty("Загружаю разницу…"));
+ try{
+  const d=await fmFetch(filesUrl("diff",{chat:chatId,path:f.path}));
+  const pre=document.createElement("pre");pre.className="sx-ai-fm-diff";
+  if(d.patch===null || d.patch===undefined)pre.textContent=f.op==="delete"?"Файл удалён в черновике.":"Разница для этого файла не показывается (двоичный или большой файл).";
+  else for(const line of d.patch.split("\n")){
+   if(/^(diff --git|index |--- |\+\+\+ |new file mode|deleted file mode|\\ No newline)/.test(line) || line==="")continue;
+   const span=document.createElement("span");span.textContent=line;
+   span.className=line.startsWith("+")?"is-add":line.startsWith("-")?"is-del":line.startsWith("@@")?"is-hunk":"";pre.append(span);
+  }
+  if(!pre.childNodes.length)pre.textContent="Содержимое файла в черновике и в проекте совпадает.";
+  view.replaceChildren(actions,Object.assign(document.createElement("p"),{className:"sx-ai-note",textContent:f.path+" — проект → черновик"}),pre);
+ }catch(e){fmStatus(e.message,true);}
+}
+async function fmTransfer(){
+ const files=[...fm.select];
+ if(!files.length){fmStatus("Отметьте файлы для переноса.",true);return;}
+ const all=(fm.diff?.files||[]).filter(f=>!f.same).length===files.length;
+ try{
+  fmStatus("Переношу в проект…");
+  const r=await fmPost("transfer",{chat:chatId,files:all?[]:files,resolutions:fm.divergence?.choice||{}});
+  if(r.state==="diverged"){
+   const choice=fm.divergence?.choice||{};
+   fm.divergence={files:r.files,choice};fmStatus("Есть расхождения: выберите версии файлов.",true);fmRender();return;
+  }
+  fm.divergence=null;fm.select=null;
+  fmStatus(r.state==="nothing"?"Переносить нечего: проект уже содержит эти файлы.":"Перенесено в проект файлов: "+r.changes.length+(r.partial?". Остальные изменения остались в черновике.":"."));
+  await refreshChat();await fmLoad();
+ }catch(e){fmStatus(e.message,true);}
+}
+async function fmRefresh(){
+ try{
+  fmStatus("Обновляю черновик из проекта…");
+  const r=await fmPost("refresh",{chat:chatId,resolutions:fm.refreshing?.choice||{}});
+  if(r.state==="diverged"){fm.refreshing={files:r.files,choice:fm.refreshing?.choice||{}};fmStatus("Есть расхождения: выберите версии файлов.",true);fmRender();return;}
+  fm.refreshing=null;fm.select=null;
+  fmStatus(r.state==="current"?"Черновик уже содержит всё из проекта.":"Черновик обновлён из проекта."+(Object.values(r.resolved||{}).includes("agent")?" Совместить версии поручено агенту: напишите об этом в чат.":""));
+  await refreshChat();await fmLoad();
+ }catch(e){fmStatus(e.message,true);}
+}
+function fmTabs(){
+ for(const b of fm.box.querySelectorAll("[data-fm-scope]")){
+  b.setAttribute("aria-selected",String(b.dataset.fmScope===fm.scope));
+  b.disabled=b.dataset.fmScope!=="project" && !chatId;
+  b.title=b.disabled?"Откройте чат":"";
+ }
+ const editable=fmEditable() && fm.scope!=="changes";
+ fm.box.querySelector(".sx-ai-fm-upload").hidden=!editable;
+ fm.box.querySelector(".sx-ai-fm-zip").hidden=fm.scope==="changes" || (fm.scope==="draft" && !fm.draft);
+}
 function fmRender(){
  const box=fm.box;
+ fmTabs();
  box.querySelector(".sx-ai-fm-crumbs").replaceWith(fmCrumbs());
  box.querySelector(".sx-ai-fm-tree").replaceChildren(fmTree());
- if(!fm.file)box.querySelector(".sx-ai-fm-main").replaceChildren(fmList());
+ box.querySelector(".sx-ai-fm-body").classList.toggle("is-flat",fm.scope==="changes");
+ if(fm.scope==="changes")box.querySelector(".sx-ai-fm-main").replaceChildren(fmChanges());
+ else if(!fm.file)box.querySelector(".sx-ai-fm-main").replaceChildren(fmList());
 }
 function fmBuild(){
  const box=document.createElement("section");box.className="sx-ai-fm";box.hidden=true;box.setAttribute("aria-label","Файлы проекта");
@@ -219,35 +351,40 @@ function fmBuild(){
  input.onchange=()=>{if(input.files.length)fmUpload([...input.files]);input.value="";};
  // The picker's cancel event must not reach the dialog (it would close the window).
  input.addEventListener("cancel",e=>e.stopPropagation());
- head.append(Object.assign(document.createElement("strong"),{textContent:"Файлы проекта"}),Object.assign(document.createElement("span"),{className:"sx-ai-fm-space"}));
- if(canWrite){
-  const newFolder=fmBtn("Новая папка","plus",()=>{
-   const anchor=document.createElement("span");fm.box.querySelector(".sx-ai-fm-main").prepend(anchor);
-   fmAskName(anchor,"",v=>fmChange({op:"folder",path:fmJoin(fm.cwd,v)},"Папка создана."));
-  });
-  head.append(newFolder,fmBtn("Загрузить","up",()=>input.click()),input);
+ const tabs=document.createElement("div");tabs.className="sx-ai-fm-tabs";tabs.setAttribute("role","tablist");
+ for(const [scope,label] of [["project","Проект"],["draft","Черновик чата"],["changes","Изменения"]]){
+  const b=document.createElement("button");b.type="button";b.setAttribute("role","tab");b.dataset.fmScope=scope;b.textContent=label;
+  b.onclick=()=>fmScope(scope);tabs.append(b);
  }
- head.append(fmBtn("Закрыть","close",fmClose));
+ head.append(Object.assign(document.createElement("strong"),{textContent:"Файлы проекта"}),tabs,Object.assign(document.createElement("span"),{className:"sx-ai-fm-space"}));
+ head.append(fmBtn("Загрузить","up",()=>input.click(),"sx-ai-fm-upload"),input,
+  fmBtn("Скачать архивом","zip",()=>{location.href=filesUrl("archive",{path:fm.cwd,chat:fmChat()});},"sx-ai-fm-zip"),fmBtn("Закрыть","close",fmClose));
  const body=document.createElement("div");body.className="sx-ai-fm-body";
  body.append(Object.assign(document.createElement("nav"),{className:"sx-ai-fm-tree",ariaLabel:"Папки"}),Object.assign(document.createElement("div"),{className:"sx-ai-fm-main"}));
  const drop=Object.assign(document.createElement("div"),{className:"sx-ai-fm-drop",textContent:"Отпустите, чтобы загрузить в папку"});
  box.append(head,Object.assign(document.createElement("nav"),{className:"sx-ai-fm-crumbs"}),body,Object.assign(document.createElement("p"),{className:"sx-ai-fm-status",role:"status"}),drop);
  let depth=0;
- box.addEventListener("dragenter",e=>{if(!canWrite || !e.dataTransfer?.types.includes("Files"))return;e.preventDefault();e.stopPropagation();depth++;box.classList.add("is-dropping");});
- box.addEventListener("dragover",e=>{if(!canWrite || !e.dataTransfer?.types.includes("Files"))return;e.preventDefault();e.stopPropagation();});
+ const accepts=e=>fmEditable() && fm.scope!=="changes" && e.dataTransfer?.types.includes("Files");
+ box.addEventListener("dragenter",e=>{if(!accepts(e))return;e.preventDefault();e.stopPropagation();depth++;box.classList.add("is-dropping");});
+ box.addEventListener("dragover",e=>{if(!accepts(e))return;e.preventDefault();e.stopPropagation();});
  box.addEventListener("dragleave",e=>{e.stopPropagation();if(--depth<=0){depth=0;box.classList.remove("is-dropping");}});
  box.addEventListener("drop",e=>{if(!e.dataTransfer?.files.length)return;e.preventDefault();e.stopPropagation();depth=0;box.classList.remove("is-dropping");fmUpload([...e.dataTransfer.files]);});
  box.addEventListener("keydown",e=>{if(e.key==="Escape" && !menu){e.preventDefault();e.stopPropagation();fmClose();}});
  panel.querySelector("main").append(box);
  return box;
 }
-function fmShow(){
+function fmScope(scope){
+ if(scope!=="project" && !chatId)scope="project";
+ if(fm.scope!==scope){fm.scope=scope;fm.cwd="";fm.file=null;fm.items=[];fm.diff=null;fm.select=null;fm.divergence=null;fm.refreshing=null;}
+ fmStatus("");fmRender();fmLoad();
+}
+function fmShow(scope){
  fm.box??=fmBuild();
  fm.box.hidden=false;
  requestAnimationFrame(()=>fm.box.classList.add("is-open"));
  setTimeout(()=>fm.box.classList.add("is-open"),20);
  folder.setAttribute("aria-expanded","true");
- fmStatus("");fmRender();fmLoad();
+ fmScope(scope||fm.scope);
  fm.box.querySelector(".sx-ai-fm-head button")?.focus({preventScroll:true});
 }
 function fmClose(){
@@ -259,6 +396,31 @@ function fmClose(){
  folder.focus({preventScroll:true});
 }
 folder.onclick=()=>{if(fm.box && !fm.box.hidden)fmClose();else fmShow();};
+// The draft's state under the conversation and the agent's proposal to transfer, with their buttons.
+async function refreshChat(){if(chatId)await open({chat:chatId}).catch(()=>{});}
+function renderWorkspace(data){
+ const bar=el("wsbar"),ws=data.workspace||{};
+ const changed=data.chatId && ws.canRead && ws.changed>0;
+ bar.hidden=!changed;
+ if(!changed)return;
+ bar.querySelector(".sx-ai-wsbar-text").textContent="В черновике чата "+(ws.changed===1?"изменён 1 файл":"изменено файлов: "+ws.changed)+(ws.state==="diverged"?" · часть файлов менялась и в проекте":"");
+ el("wsTransfer").hidden=!ws.canTransfer;
+}
+el("wsFiles").onclick=()=>fmShow("draft");
+el("wsTransfer").onclick=()=>fmShow("changes");
+// The card is moved into the conversation on every render: keep its node, it is not in the document between renders.
+const proposalBox=el("proposal");
+function renderProposal(data){
+ const box=proposalBox;
+ const p=data.proposal;
+ box.hidden=!p || !data.workspace?.canRead;
+ if(box.hidden)return;
+ box.querySelector(".sx-ai-proposal-text").textContent=(p.files.length?"Файлы: "+p.files.join(", "):"Все изменения черновика")+(p.note?". "+p.note:"");
+ box.querySelector("#sx-ai-proposalTransfer").hidden=!data.workspace.canTransfer;
+ el("messages").append(box);
+}
+proposalBox.querySelector("#sx-ai-proposalTransfer").onclick=()=>fmShow("changes");
+proposalBox.querySelector("#sx-ai-proposalDismiss").onclick=()=>action(async()=>{await fmPost("dismiss",{chat:chatId});await open({chat:chatId});});
 let sidebarVersion=0,searchTimer,updatingSidebar=false,sidebarTimer;
 const closedGroups=new Set();
 let sidebarSignature="";
@@ -457,7 +619,7 @@ function doneSteps(texts,stat){
 }
 // The pending action in plain words; technical arguments stay under a toggle.
 const actionVerbs=[[/_create$/,"Создать"],[/_update$/,"Изменить"],[/_send$/,"Отправить"],[/_transfer$/,"Передать"],[/_add$/,"Добавить"],[/_remove$/,"Убрать"],[/_action$/,"Выполнить действие"]];
-const actionNouns=[["cms_ai_site_drafts","черновики страниц сайта"],["cms_ai_task","задачу"],["cms_ai_project_files","файлы проекта"],["page_css","оформление страницы"],
+const actionNouns=[["cms_ai_site_drafts","черновики страниц сайта"],["cms_ai_task","задачу"],["page_css","оформление страницы"],
  ["cms_comm_chat_reply","ответ в чат"],["cms_comm_draft","черновик письма"],["cms_comm_campaign","рассылку"],["cms_content_element","публикацию"],
  ["cms_tree","раздел сайта"],["cms_task","задачу"],["cms_company","компанию"],["cms_lead","сделку"],["cms_deal","услугу"],["cms_project","проект"],["cms_proposal","предложение"]];
 const argLabels={name:"Название",title:"Название",description:"Описание",cms_company_id:"Компания №",company_id:"Компания №",executor_id:"Исполнитель №",
@@ -583,7 +745,10 @@ function render(data){
  const follow=chatId!==data.chatId || scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<80;
  if(chatId!==data.chatId)seenAnswer=0;
  const newAnswer=chatId===data.chatId && seenAnswer>0;
+ const otherChat=chatId!==data.chatId;
  chatId=data.chatId;
+ // The drawer of files follows the open chat: its draft and changes are another chat's now.
+ if(otherChat && fm.box && !fm.box.hidden)fmScope(fm.scope);
  el("title").textContent=data.chatId?data.title:"Новый чат";
  refreshSidebar();
  el("messages").replaceChildren();
@@ -602,18 +767,20 @@ function render(data){
   for(const f of (data.files||[]).filter(f=>String(f.message_id)===String(entry.id))){
     const link=document.createElement("a");
     link.href=endpoint("file",{chat:chatId,id:f.id});link.textContent=f.name;link.download=f.name;
-    if(entry.role==="assistant" && /^preview-\d+-(phone|desktop)\.jpg$/.test(f.name)){
+    const screenshot=f.kind==="screenshot" || /^preview-\d+-(phone|desktop)\.jpg$/.test(f.name);
+    if(f.inline){
      const image=document.createElement("img");
      image.className="sx-ai-screenshot";image.src=link.href;image.loading="lazy";
-     image.alt=f.name.endsWith("-phone.jpg")?"Предпросмотр на телефоне":"Предпросмотр на компьютере";
+     image.alt=screenshot?(f.name.endsWith("-phone.jpg")?"Предпросмотр на телефоне":"Предпросмотр на компьютере"):f.name;
      link.replaceChildren(image,document.createTextNode(image.alt));
     }
     item.append(document.createElement("br"),link);
-    if(panel.dataset.projectWrite==="1"){
+    if(!f.inline)item.append(Object.assign(document.createElement("span"),{className:"sx-ai-file-size",textContent:" · "+fmSize(f.size)}));
+    if(data.workspace?.canTransfer && !screenshot){
      item.append(" ",actionButton("Сохранить в проект",async()=>{
       const path=window.prompt("Путь в общей папке проекта",f.name);
       if(!path)return;
-      try{await saveProjectFile({path,attachment_id:Number(f.id)},data.chatId);fmShow();}
+      try{await fmPost("save",{chat:data.chatId,id:Number(f.id),path});fmShow("project");}
       catch(e){el("status").textContent=e.message;}
      }));
     }
@@ -623,6 +790,8 @@ function render(data){
   if(steps && steps.length)el("messages").append(doneSteps(steps,data.runStats?.[entry.id]));
   if(entry.role==="assistant" && newAnswer && Number(entry.id)>seenAnswer)typeIn(item);
  }
+ renderProposal(data);
+ renderWorkspace(data);
  const answers=data.history.filter(e=>e.role==="assistant");
  seenAnswer=answers.length?Number(answers.at(-1).id):0;
  pending=data.pending;
@@ -695,7 +864,7 @@ function showChats(open){
 toggle.onclick=()=>showChats(!panel.classList.contains("sx-ai-show-chats"));
 el("newChat").onclick=()=>{
  stopPolling();showChats(false);
- render({...current,chatId:null,title:"Новый чат",engine:el("engine").value,history:[],files:[],pending:null,run:null,events:[],lastEventId:0,company:context?Number(context):null});
+ render({...current,chatId:null,title:"Новый чат",engine:el("engine").value,history:[],files:[],pending:null,proposal:null,workspace:{...(current?.workspace||{}),changed:null,state:null},run:null,events:[],lastEventId:0,company:context?Number(context):null});
  panel.querySelector("[data-sx-rte-editor]")?.focus();
 };
 el("chats").onclick=e=>{
@@ -888,7 +1057,9 @@ document.addEventListener("click",event=>{
  const trigger=event.target.closest("[data-sx-ai-open]");
  if(!trigger)return;
  const company=trigger.dataset.sxAiCompany || document.querySelector("[data-sx-ai-company]")?.dataset.sxAiCompany || "";
- if(!panel.open){document.documentElement.classList.add("sx-ai-open");panel.showModal();panel.getBoundingClientRect();panel.classList.add("is-shown");panel.querySelector("[data-sx-rte-editor]")?.focus({preventScroll:true});}
+ if(!panel.open){document.documentElement.classList.add("sx-ai-open");panel.showModal();panel.getBoundingClientRect();panel.classList.add("is-shown");panel.querySelector("[data-sx-rte-editor]")?.focus({preventScroll:true});
+  // How many files the project has, for the side panel row; the window itself reads them when opened.
+  if(fm.scope==="project" && (!fm.box || fm.box.hidden))fmLoad();}
  if(company===context && current){
    if(chatId)open({chat:chatId}).catch(e=>el("status").textContent=e.message);
    return;
@@ -923,5 +1094,4 @@ conversation.addEventListener("dragleave",e=>{if(!dragsFiles(e))return;if(--drag
 conversation.addEventListener("drop",()=>setDragging(false));
 document.addEventListener("dragend",()=>setDragging(false));
 window.addEventListener("blur",()=>setDragging(false));
-fmLoad();
 })();

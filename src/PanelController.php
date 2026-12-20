@@ -4,6 +4,7 @@ namespace skeeks\cms\ai;
 
 use skeeks\cms\ai\service\AiAccess;
 use skeeks\cms\ai\service\ChatApi;
+use skeeks\cms\ai\service\Workspace;
 use skeeks\cms\services\TemporaryUploads;
 use Yii;
 use yii\web\BadRequestHttpException;
@@ -31,60 +32,92 @@ final class PanelController extends Controller
         return true;
     }
 
-    public function actionProjectFiles(int $offset = 0)
+    /**
+     * «Файлы проекта» over the executor's folders (skeeks/cms-ai-service Workspace: it checks the rights for every
+     * file and forwards the operation by project and chat; no path of the machine is ever shown).
+     *
+     *   GET  files?op=list[&chat=]            files of the project or of the chat's draft
+     *   GET  files?op=read&path=[&chat=]      a file (inline only for raster images; HTML is shown by the panel in a sandbox)
+     *   GET  files?op=archive[&path=][&chat=] a ZIP of the project, a folder or the draft
+     *   GET  files?op=diff&chat=[&path=]      the draft against the project (a file's text diff with path)
+     *   POST files?op=upload                  multipart: file, path, expect (git id of the replaced version, "none" for a new file), chat
+     *   POST files?op=delete                  {path, chat?}
+     *   POST files?op=transfer                {chat, files?, resolutions?}   «Перенести в проект»
+     *   POST files?op=refresh                 {chat, resolutions?}           «Обновить из проекта»
+     *   POST files?op=dismiss                 {chat}                         decline the agent's proposal to transfer
+     *   POST files?op=save                    {chat, id, path}               «Сохранить в проект» of an attachment
+     */
+    public function actionFiles(string $op)
     {
-        Yii::$app->response->format = Response::FORMAT_JSON;
-        return ProjectFiles::listing(['offset'=>$offset]);
-    }
-
-    public function actionProjectSave()
-    {
-        if (!Yii::$app->request->isPost) { throw new HttpException(405); }
-        Yii::$app->response->format = Response::FORMAT_JSON;
-        $args = json_decode(Yii::$app->request->rawBody,true);
-        if (!is_array($args)) { throw new BadRequestHttpException(); }
-        return ProjectFiles::save($args);
-    }
-
-    /** File manager: all files and folders of the project. */
-    public function actionProjectTree()
-    {
-        Yii::$app->response->format = Response::FORMAT_JSON;
-        return ProjectFiles::all();
-    }
-
-    /** File manager: an uploaded file (multipart "file", "path", "revision" of the replaced file or empty). */
-    public function actionProjectUpload()
-    {
-        if (!Yii::$app->request->isPost) { throw new HttpException(405); }
-        Yii::$app->response->format = Response::FORMAT_JSON;
-        $file = \yii\web\UploadedFile::getInstanceByName('file');
-        if (!$file || $file->error !== UPLOAD_ERR_OK) { throw new BadRequestHttpException('Файл не получен.'); }
-        if ($file->size > \skeeks\cms\ai\service\ProjectFileStore::MAX_SIZE) { throw new BadRequestHttpException('Файл больше 4 МБ.'); }
         $request = Yii::$app->request;
-        return ProjectFiles::upload((string)$request->post('path'), (string)$request->post('revision', ''), (string)file_get_contents($file->tempName));
-    }
-
-    /** File manager: {op: folder|delete|move, …}. */
-    public function actionProjectChange()
-    {
-        if (!Yii::$app->request->isPost) { throw new HttpException(405); }
-        Yii::$app->response->format = Response::FORMAT_JSON;
-        $args = json_decode(Yii::$app->request->rawBody,true);
-        if (!is_array($args)) { throw new BadRequestHttpException(); }
-        switch ($args['op'] ?? '') {
-            case 'folder': return ProjectFiles::folder((string)($args['path'] ?? ''));
-            case 'delete': return ProjectFiles::delete(is_array($args['items'] ?? null) ? $args['items'] : []);
-            case 'move': return ProjectFiles::move((string)($args['from'] ?? ''), (string)($args['to'] ?? ''));
+        $response = Yii::$app->response;
+        $get = ['list', 'read', 'archive', 'diff'];
+        $post = ['upload', 'delete', 'transfer', 'refresh', 'dismiss', 'save'];
+        if (!($request->isGet && in_array($op, $get, true)) && !($request->isPost && in_array($op, $post, true))) {
+            throw new HttpException(405);
         }
-        throw new BadRequestHttpException('Неизвестное действие.');
-    }
-
-    public function actionProjectDownload(string $path)
-    {
-        [$content] = ProjectFiles::source($path);
-        Yii::$app->response->headers->set('X-Content-Type-Options','nosniff');
-        return Yii::$app->response->sendContentAsFile($content,basename($path),['mimeType'=>'application/octet-stream','inline'=>false]);
+        $chat = static fn($value): ?int => (int)$value > 0 ? (int)$value : null;
+        try {
+            if ($op === 'read') {
+                $file = Workspace::read($chat($request->get('chat')), (string)$request->get('path'));
+                $mime = Workspace::mime($file['name']);
+                $response->headers->set('X-Content-Type-Options', 'nosniff');
+                $response->headers->set('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox");
+                if ($file['sha']) {
+                    $response->headers->set('X-Skeeks-AI-Sha', $file['sha']);
+                }
+                $inline = Workspace::inline($mime) && (bool)$request->get('inline');
+                return $response->sendContentAsFile($file['content'], $file['name'], ['mimeType' => $inline ? $mime : 'application/octet-stream', 'inline' => $inline]);
+            }
+            if ($op === 'archive') {
+                $temp = tempnam(sys_get_temp_dir(), 'sx-ai-zip');
+                $name = Workspace::archive($chat($request->get('chat')), (string)$request->get('path', ''), $temp);
+                $response->on(Response::EVENT_AFTER_SEND, static function () use ($temp) { @unlink($temp); });
+                return $response->sendFile($temp, $name, ['mimeType' => 'application/zip']);
+            }
+            $response->format = Response::FORMAT_JSON;
+            switch ($op) {
+                case 'list':
+                    return Workspace::listing($chat($request->get('chat')));
+                case 'diff':
+                    $path = $request->get('path');
+                    return Workspace::diff((int)$request->get('chat'), $path === null || $path === '' ? null : (string)$path);
+                case 'upload':
+                    $file = \yii\web\UploadedFile::getInstanceByName('file');
+                    if (!$file || $file->error !== UPLOAD_ERR_OK) {
+                        throw new BadRequestHttpException('Файл не получен.');
+                    }
+                    if ($file->size > 50 * 1048576) {
+                        throw new BadRequestHttpException('Файл больше 50 МБ — такой файл в проект не загружается.');
+                    }
+                    $expect = $request->post('expect');
+                    return Workspace::upload($chat($request->post('chat')), (string)$request->post('path'), (string)file_get_contents($file->tempName),
+                        $expect === null || $expect === '' ? null : ($expect === 'none' ? '' : (string)$expect));
+            }
+            $data = json_decode($request->rawBody, true);
+            if (!is_array($data)) {
+                throw new BadRequestHttpException();
+            }
+            switch ($op) {
+                case 'delete':
+                    return Workspace::delete($chat($data['chat'] ?? null), (string)($data['path'] ?? ''));
+                case 'transfer':
+                    return Workspace::transfer((int)($data['chat'] ?? 0), is_array($data['files'] ?? null) ? $data['files'] : [],
+                        is_array($data['resolutions'] ?? null) ? $data['resolutions'] : []);
+                case 'refresh':
+                    return Workspace::refresh((int)($data['chat'] ?? 0), is_array($data['resolutions'] ?? null) ? $data['resolutions'] : []);
+                case 'dismiss':
+                    Workspace::dismissProposal((int)($data['chat'] ?? 0));
+                    return ['ok' => true];
+                case 'save':
+                    return Workspace::saveAttachment((int)($data['chat'] ?? 0), (int)($data['id'] ?? 0), (string)($data['path'] ?? ''));
+            }
+        } catch (HttpException $e) {
+            $response->format = Response::FORMAT_JSON;
+            $response->statusCode = $e->statusCode;
+            return ['error' => $e->getMessage()];
+        }
+        throw new HttpException(405);
     }
 
     public function actionSidebar(string $q = '')
@@ -153,11 +186,17 @@ final class PanelController extends Controller
             }
         }
         if ($op === 'file') {
-            $file = ChatApi::file((int)$request->get('chat'), (int)$request->get('id'));
+            try {
+                $file = ChatApi::file((int)$request->get('chat'), (int)$request->get('id'));
+            } catch (HttpException $e) {
+                $response->statusCode = $e->statusCode;
+                $response->format = Response::FORMAT_JSON;
+                return ['error' => $e->getMessage()];
+            }
             $response->headers->set('X-Content-Type-Options', 'nosniff');
-            $image = preg_match('/^preview-[0-9]+-(phone|desktop)\.jpg$/D', $file['name']);
+            // Only raster images are shown in the chat; any other file is downloaded.
             return $response->sendContentAsFile($file['content'], $file['name'], [
-                'mimeType' => $image ? 'image/jpeg' : 'application/octet-stream', 'inline' => (bool)$image,
+                'mimeType' => $file['inline'] ? $file['mime'] : 'application/octet-stream', 'inline' => $file['inline'],
             ]);
         }
         $response->format = Response::FORMAT_JSON;
@@ -206,18 +245,17 @@ final class PanelController extends Controller
         return $project + ['globalRules' => $shared['rules'], 'globalSkills' => $shared['skills']];
     }
 
-    /** @return array [['name' => string, 'bytes' => string]] */
+    /** @return array [['name' => string, 'bytes' => string]] — up to 4 files of 25 MB each (kept in the executor's store). */
     private function attachments($tokens): array
     {
-        if (!is_array($tokens) || count($tokens) > 4) {
+        if (!is_array($tokens) || count($tokens) > Workspace::MAX_FILES) {
             throw new BadRequestHttpException('Можно приложить до четырёх файлов.');
         }
         $files = [];
-        $total = 0;
         foreach ($tokens as $token) {
             $path = is_string($token) ? TemporaryUploads::path($token) : null;
-            if (!$path || ($total += filesize($path)) > 4194304) {
-                throw new BadRequestHttpException('Проверьте вложения. Общий размер файлов ограничен 4 МБ.');
+            if (!$path || filesize($path) > Workspace::MAX_ATTACHMENT) {
+                throw new BadRequestHttpException('Проверьте вложения: каждый файл — до 25 МБ.');
             }
             $files[] = ['name' => TemporaryUploads::name($token), 'bytes' => (string)file_get_contents($path)];
         }

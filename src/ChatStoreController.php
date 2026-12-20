@@ -84,11 +84,13 @@ final class ChatStoreController extends BearerAuthenticatedController
             $attachments = (new Query())->from(['a'=>'{{%cms_ai_attachment}}'])
                 ->innerJoin(['m'=>self::MESSAGE], 'm.id = a.message_id')->where(['m.chat_id'=>$chat['id']]);
             if ($op === 'file') {
-                $file = $attachments->select(['a.name','a.content'])->andWhere(['a.id'=>(int)$data['fileId']])->one();
+                $file = $attachments->select(['a.name','a.content','a.store_key'])->andWhere(['a.id'=>(int)$data['fileId']])->one();
                 if (!$file) {
                     throw new NotFoundHttpException();
                 }
-                return ['name'=>$file['name'],'base64'=>base64_encode($file['content'])];
+                // An attachment in the executor's store is read there by its key; an older one comes with its bytes.
+                return $file['store_key'] !== null ? ['name'=>$file['name'],'key'=>$file['store_key']]
+                    : ['name'=>$file['name'],'base64'=>base64_encode(is_resource($file['content']) ? stream_get_contents($file['content']) : (string)$file['content'])];
             }
             if ($op === 'get') {
                 $sessions = (new Query())->from(self::SESSION)
@@ -106,7 +108,8 @@ final class ChatStoreController extends BearerAuthenticatedController
                 $chat['draft_job'] = (new Query())->from(['d'=>DraftJob::TABLE])
                     ->innerJoin(['r'=>'{{%cms_job_run}}'],'r.id=d.run_id')
                     ->select(['r.id','r.status','r.job_type','d.done'])->where(['d.chat_id'=>$chat['id']])->orderBy(['r.id'=>SORT_DESC])->one() ?: null;
-                $chat['files'] = $attachments->select(['a.id','a.name','a.size','a.message_id'])->orderBy('a.id')->all();
+                $chat['files'] = $attachments->select(['a.id','a.name','a.size','a.message_id','a.kind','m.role','key'=>'a.store_key'])->orderBy('a.id')->all();
+                unset($chat['transfer_proposal']);
                 return $chat;
             }
             if ($op === 'catalogSeen') {
