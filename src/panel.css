@@ -257,6 +257,11 @@ html.sx-ai-open,html.sx-ai-open body{overflow:hidden!important}
 .sx-ai-fm-tabs button:disabled{opacity:.45;cursor:default}
 .sx-ai-fm-body.is-flat{grid-template-columns:minmax(0,1fr)}
 .sx-ai-fm-body.is-flat .sx-ai-fm-tree{display:none}
+.sx-ai-fm-usage{display:flex;align-items:center;gap:.7rem;margin:0 0 .5rem;font-size:.88em;color:var(--sx-color-text-muted,inherit)}
+.sx-ai-fm-usage-bar{flex:1;max-width:14rem;height:.4rem;border-radius:.2rem;background:var(--sx-color-border);overflow:hidden}
+.sx-ai-fm-usage-bar>span{display:block;height:100%;background:var(--sx-color-primary,#3b82f6)}
+.sx-ai-fm-usage.is-warning{color:var(--sx-color-danger,#d33)}
+.sx-ai-fm-usage.is-warning .sx-ai-fm-usage-bar>span{background:var(--sx-color-danger,#d33)}
 .sx-ai-fm-offline{padding:.5rem .7rem;border:1px solid var(--sx-color-border);border-radius:.5rem}
 .sx-ai-fm-row.sx-ai-fm-change{grid-template-columns:1.6rem minmax(0,1fr) auto 5.5rem}
 .sx-ai-fm-change input{justify-self:center}

@@ -30,7 +30,7 @@ function actionButton(label,fn){
 // project. The files live in real folders of the executor; the site checks the rights of every operation and shows
 // only paths relative to the project (skeeks/cms-ai-service Workspace).
 const folder=el("folder");
-const fm={scope:"project",items:[],cwd:"",file:null,box:null,offline:false,canWrite:false,draft:true,diff:null,select:null,divergence:null,refreshing:null};
+const fm={scope:"project",items:[],cwd:"",file:null,box:null,offline:false,canWrite:false,usage:null,draft:true,diff:null,select:null,divergence:null,refreshing:null};
 const fmSvg=d=>{const s=document.createElementNS("http://www.w3.org/2000/svg","svg");s.setAttribute("viewBox","0 0 24 24");s.setAttribute("aria-hidden","true");
  const p=document.createElementNS("http://www.w3.org/2000/svg","path");p.setAttribute("d",d);s.append(p);return s;};
 const fmIcons={dir:"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",file:"M7 3h7l5 5v13H7zM14 3v5h5",
@@ -42,7 +42,7 @@ const fmImage={png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/we
 const fmParent=p=>p.includes("/")?p.slice(0,p.lastIndexOf("/")):"";
 const fmName=p=>p.slice(p.lastIndexOf("/")+1);
 const fmJoin=(dir,name)=>dir?dir+"/"+name:name;
-const fmSize=b=>b<1024?b+" Б":b<1048576?(b/1024).toLocaleString("ru-RU",{maximumFractionDigits:1})+" КБ":(b/1048576).toLocaleString("ru-RU",{maximumFractionDigits:1})+" МБ";
+const fmSize=b=>b<1024?b+" Б":b<1048576?(b/1024).toLocaleString("ru-RU",{maximumFractionDigits:1})+" КБ":b<1073741824?(b/1048576).toLocaleString("ru-RU",{maximumFractionDigits:1})+" МБ":(b/1073741824).toLocaleString("ru-RU",{maximumFractionDigits:1})+" ГБ";
 const fmDate=t=>t?new Date(t*1000).toLocaleString("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"";
 const fmOps={add:"Новый",modify:"Изменён",delete:"Удалён"};
 const filesUrl=(op,params={})=>{
@@ -78,7 +78,7 @@ async function fmLoad(){
    const d=await fmFetch(filesUrl("list",{chat:scope==="draft"?chatId:null}));
    if(scope!==fm.scope)return;
    fm.items=d.files||[];fm.draft=d.draft!==false;fm.offline=!!d.offline;
-   if(scope==="project"){fm.canWrite=!!d.canWrite;rowValue("folder",String(fm.items.length||""));}
+   if(scope==="project"){fm.canWrite=!!d.canWrite;fm.usage=d.usage||null;rowValue("folder",String(fm.items.length||""));}
   }
   if(scope!==fm.scope)return;
   if(fm.cwd && fm.scope!=="changes" && !fmFolders().has(fm.cwd))fm.cwd="";
@@ -143,10 +143,22 @@ function fmTree(){
  for(const f of folders)list.append(item(f,f.split("/").length));
  return list;
 }
+/** «Занято 3 МБ из 2 ГБ» with a bar: the project's files, drafts of its chats, attachments and screenshots (quota of the executor). */
+function fmUsage(u){
+ const share=Math.min(100,Math.max(0,u.used/u.quota*100));
+ const box=Object.assign(document.createElement("div"),{className:"sx-ai-fm-usage"+(share>=90?" is-warning":"")});
+ box.title="Место проекта у исполнителя: файлы проекта с историей, черновики чатов, вложения и снимки"+(u.stale?". Исполнитель не ответил — показано последнее известное значение":"");
+ const bar=Object.assign(document.createElement("span"),{className:"sx-ai-fm-usage-bar"});bar.setAttribute("role","progressbar");
+ bar.setAttribute("aria-valuemin","0");bar.setAttribute("aria-valuemax","100");bar.setAttribute("aria-valuenow",String(Math.round(share)));
+ bar.append(Object.assign(document.createElement("span"),{style:"width:"+share.toFixed(1)+"%"}));
+ box.append(Object.assign(document.createElement("span"),{textContent:"Занято "+fmSize(u.used)+" из "+fmSize(u.quota)+(share>=100?" — место закончилось":share>=90?" — место заканчивается":"")}),bar);
+ return box;
+}
 function fmEmpty(text){return Object.assign(document.createElement("p"),{className:"sx-ai-note sx-ai-fm-empty",textContent:text});}
 function fmList(){
  const wrap=document.createElement("div");wrap.className="sx-ai-fm-list";
  if(fm.scope==="draft" && (!chatId || !fm.draft)){wrap.append(fmEmpty(chatId?"Черновик появится после первого поручения в этом чате.":"Откройте чат, чтобы увидеть его черновик."));return wrap;}
+ if(fm.scope==="project" && fm.usage?.quota)wrap.append(fmUsage(fm.usage));
  if(fm.offline)wrap.append(Object.assign(document.createElement("p"),{className:"sx-ai-note sx-ai-fm-offline",textContent:"Исполнитель SkeekS AI сейчас недоступен: показан последний известный список, открыть и изменить файлы нельзя."}));
  const folders=[...fmFolders()].filter(f=>fmParent(f)===fm.cwd).sort((a,b)=>a.localeCompare(b,"ru"));
  const files=fm.items.filter(i=>fmParent(i.path)===fm.cwd).sort((a,b)=>a.path.localeCompare(b.path,"ru"));
@@ -765,6 +777,8 @@ function render(data){
     appendLinks(item,entry.text.slice(cursor));
   }else appendLinks(item,entry.text);
   for(const f of (data.files||[]).filter(f=>String(f.message_id)===String(entry.id))){
+    // A screenshot past its retention term: the row stays in the history, the file itself is gone.
+    if(f.expired){item.append(document.createElement("br"),Object.assign(document.createElement("span"),{className:"sx-ai-note",textContent:(f.kind==="screenshot"?"Снимок":"Файл «"+f.name+"»")+" удалён по сроку хранения"}));continue;}
     const link=document.createElement("a");
     link.href=endpoint("file",{chat:chatId,id:f.id});link.textContent=f.name;link.download=f.name;
     const screenshot=f.kind==="screenshot" || /^preview-\d+-(phone|desktop)\.jpg$/.test(f.name);
