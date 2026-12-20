@@ -807,8 +807,11 @@ let seenAnswer=0;
 function renderModels(engine,selected,effort){
  const list=(current?.models||{})[engine]||[];
  const picker=el("model");
- picker.replaceChildren(new Option("Модель по умолчанию",""),...list.map(m=>new Option(m.title,m.id)));
- picker.value=list.some(m=>m.id===selected)?selected:"";
+ // A profile with a single model offers no choice: the default is that model.
+ const single=list.length===1;
+ picker.replaceChildren(...(single?[]:[new Option("Модель по умолчанию","")]),...list.map(m=>new Option(m.title,m.id)));
+ picker.value=list.some(m=>m.id===selected)?selected:single?list[0].id:"";
+ picker.disabled=single;
  el("modelLabel").hidden=!list.length;
  renderEfforts(engine,effort);
 }
@@ -828,11 +831,13 @@ function render(data){
  const picker=el("engine");
  const engines=data.engines || ["codex"];
  const previous=picker.value;
- picker.replaceChildren(...engines.map(id=>new Option(engineNames[id]||id,id)));
+ // Names of profiles of the installation (cmsAi.engineTitles) come with the chat; the built-in ones are the fallback.
+ const names={...engineNames,...(data.engineTitles||{})};
+ picker.replaceChildren(...engines.map(id=>new Option(names[id]||id,id)));
  picker.value=engines.includes(previous)?previous:(data.engine||engines[0]||"");
  el("engineLabel").hidden=engines.length<2 || !!data.chatId;
  el("engineName").hidden=!data.chatId;
- el("engineName").textContent=engineNames[data.engine]||data.engine||"";
+ el("engineName").textContent=names[data.engine]||data.engine||"";
  renderModels(data.chatId?data.engine:picker.value,data.chatId?data.model:el("model").value,data.chatId?data.effort:el("effort").value);
  const scroll=el("scroll");
  const follow=chatId!==data.chatId || scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<80;
@@ -898,7 +903,7 @@ function render(data){
  renderRun();
  if(follow)scroll.scrollTop=scroll.scrollHeight;
  const engine=data.engine;
- const profile=!data.chatId?"":engine==="claude-vclaude"?"Claude через VClaude · результаты REST передаются провайдеру":engine==="claude-personal"?"Claude · личное подключение":engine==="opencode"?"OpenCode · бесплатные модели, лимит поставщика":"Codex";
+ const profile=!data.chatId?"":engine==="claude-vclaude"?"Claude через VClaude · результаты REST передаются провайдеру":engine==="claude-personal"?"Claude · личное подключение":engine==="opencode"?"OpenCode · бесплатные модели, лимит поставщика":names[engine]||"Codex";
  el("context").textContent=[data.company?"Компания №"+data.company:"",profile].filter(Boolean).join(" · ");
  if(active(run))poll();
 }
