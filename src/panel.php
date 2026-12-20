@@ -50,6 +50,7 @@ $icon = static function (string $path): string {
 </div>
 <p id="sx-ai-status" role="status"></p>
 <p id="sx-ai-setup" class="sx-ai-note sx-ai-setup" role="note" hidden></p>
+<p id="sx-ai-limit" class="sx-ai-note sx-ai-setup" role="status" hidden></p>
 </div></section>
 <div id="sx-ai-side" class="sx-ai-side" role="complementary" aria-label="Панель чата">
 <div class="sx-ai-side-head"><strong>Панель чата</strong><button type="button" class="sx-ai-iconbtn" id="sx-ai-closeSide" title="Скрыть панель"><?= $icon('M6 6l12 12M18 6L6 18') ?><span>Скрыть</span></button></div>

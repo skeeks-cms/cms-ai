@@ -841,6 +841,9 @@ function render(data){
  // Only an administrator gets it: a profile switched on in the settings whose permission rbac/init has not created yet.
  el("setup").hidden=!data.setupNotice;
  el("setup").textContent=data.setupNotice||"";
+ // A spent usage limit (cmsAi.limits): said before the employee writes an order, not only after sending it.
+ el("limit").hidden=!data.limitNotice;
+ el("limit").textContent=data.limitNotice||"";
  renderModels(data.chatId?data.engine:picker.value,data.chatId?data.model:el("model").value,data.chatId?data.effort:el("effort").value);
  const scroll=el("scroll");
  const follow=chatId!==data.chatId || scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<80;
@@ -1043,7 +1046,7 @@ function renderContext(c){
 const usageBox=el("usage");
 // Chat whose figures the open section shows: another chat refreshes it on opening.
 let usageChat;
-function usageTable(title,rows,label){
+function usageTable(title,rows,label,value){
  if(!rows || !rows.length)return null;
  const wrap=document.createElement("div");wrap.className="sx-ai-usage-group";
  const h=document.createElement("strong");h.textContent=title;wrap.append(h);
@@ -1051,7 +1054,7 @@ function usageTable(title,rows,label){
  for(const r of rows){
   const tr=document.createElement("tr"),name=document.createElement("td"),val=document.createElement("td");
   name.textContent=label(r);name.title=name.textContent;
-  val.textContent=fmt.tokens(r.input+r.output)+(r.cached?" (кеш "+fmt.tokens(r.cached)+")":"")+(r.cost!==null && r.cost!==undefined?" · "+fmt.usd(r.cost):"");
+  val.textContent=value?value(r):fmt.tokens(r.input+r.output)+(r.cached?" (кеш "+fmt.tokens(r.cached)+")":"")+(r.cost!==null && r.cost!==undefined?" · "+fmt.usd(r.cost):"");
   tr.append(name,val);table.append(tr);
  }
  wrap.append(table);return wrap;
@@ -1065,6 +1068,30 @@ function usageTotal(title,t){
   t.seconds?fmt.seconds(t.seconds):"", t.cost!==null?fmt.usd(t.cost)+(t.unpriced?" без учёта "+t.unpriced+" без цены":""):"цена не указана"].filter(Boolean).join(" · "):"Пока нет поручений.";
  wrap.append(h,p);return wrap;
 }
+// Limits of SkeekS AI (cmsAi.limits): used of the limit with a bar; red when spent.
+const limitValue=(metric,n)=>metric==="tokens"?fmt.tokens(n):String(n);
+function usageLimits(items){
+ if(!items || !items.length)return null;
+ const wrap=document.createElement("div");wrap.className="sx-ai-usage-group";
+ const h=document.createElement("strong");h.textContent="Лимиты";wrap.append(h);
+ for(const item of items){
+  const share=item.limit?Math.min(100,Math.round(item.used*100/item.limit)):0;
+  const row=Object.assign(document.createElement("div"),{className:"sx-ai-fm-usage sx-ai-limit-row"+(item.spent||share>=90?" is-warning":"")});
+  const label=document.createElement("span");label.textContent=item.title;
+  const bar=Object.assign(document.createElement("span"),{className:"sx-ai-fm-usage-bar"});bar.setAttribute("role","progressbar");
+  bar.setAttribute("aria-valuenow",String(share));bar.setAttribute("aria-valuemin","0");bar.setAttribute("aria-valuemax","100");
+  const fill=document.createElement("span");fill.style.width=share+"%";bar.append(fill);
+  const value=document.createElement("span");
+  value.textContent=limitValue(item.metric,item.used)+" из "+limitValue(item.metric,item.limit)+(item.resetText?" · сброс "+item.resetText:"");
+  row.append(label,bar,value);wrap.append(row);
+ }
+ return wrap;
+}
+const limitNames={runsPerDay:"поручений сегодня",tokensPerDay:"токенов сегодня",runsPerMonth:"поручений за месяц",tokensPerMonth:"токенов за месяц",parallel:"сейчас"};
+function usageLimitsByUser(rows){
+ if(!rows || !rows.length)return null;
+ return usageTable("Сотрудники и их лимиты",rows.map(r=>({...r,text:r.items.map(i=>limitValue(i.key.startsWith("tokens")?"tokens":"runs",i.used)+"/"+limitValue(i.key.startsWith("tokens")?"tokens":"runs",i.limit)+" "+limitNames[i.key]+(i.spent?" ⚠":"")).join(", ")})),r=>r.user,r=>r.text);
+}
 async function refreshUsage(){
  const body=usageBox.querySelector(".sx-ai-usage-body"),forChat=chatId;
  try{
@@ -1076,6 +1103,7 @@ async function refreshUsage(){
   const note=document.createElement("p");note.className="sx-ai-note";
   note.textContent="Токены — по данным движков. Токены из кеша по ценам API в разы дешевле обычных. Сумма в долларах — ориентир по официальным ценам API, не счёт.";
   body.replaceChildren(...[
+   usageLimits(d.limits),
    chatId?usageTotal("Этот чат",d.chat):null,
    usageTotal("Мои поручения за "+d.month,d.mine),
    usageTable("По моделям",d.mineByModel,r=>r.title),
@@ -1083,6 +1111,7 @@ async function refreshUsage(){
    usageTable("По чатам",d.mineByChat,r=>r.title),
    d.account?usageTotal("Весь аккаунт за "+d.month,d.account):null,
    d.account?usageTable("По сотрудникам",d.accountByUser,r=>r.user):null,
+   usageLimitsByUser(d.limitsByUser),
    note].filter(Boolean));
  }catch(e){if(forChat===chatId)body.replaceChildren(Object.assign(document.createElement("p"),{className:"sx-ai-note",textContent:e.message}));}
 }
