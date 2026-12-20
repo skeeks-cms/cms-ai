@@ -46,13 +46,16 @@ final class PanelController extends Controller
      *   POST files?op=refresh                 {chat, resolutions?}           «Обновить из проекта»
      *   POST files?op=dismiss                 {chat}                         decline the agent's proposal to transfer
      *   POST files?op=save                    {chat, id, path}               «Сохранить в проект» of an attachment
+     *   GET  files?op=trash                   the project's trash (administrator): what can come back and until when
+     *   POST files?op=removeProject           {confirm}                      the project's files to the trash (the name typed)
+     *   POST files?op=restore                 {id}                           a trash entry back
      */
     public function actionFiles(string $op)
     {
         $request = Yii::$app->request;
         $response = Yii::$app->response;
-        $get = ['list', 'read', 'archive', 'diff'];
-        $post = ['upload', 'delete', 'transfer', 'refresh', 'dismiss', 'save'];
+        $get = ['list', 'read', 'archive', 'diff', 'trash'];
+        $post = ['upload', 'delete', 'transfer', 'refresh', 'dismiss', 'save', 'removeProject', 'restore'];
         if (!($request->isGet && in_array($op, $get, true)) && !($request->isPost && in_array($op, $post, true))) {
             throw new HttpException(405);
         }
@@ -79,6 +82,8 @@ final class PanelController extends Controller
             switch ($op) {
                 case 'list':
                     return Workspace::listing($chat($request->get('chat')));
+                case 'trash':
+                    return Workspace::trashList();
                 case 'diff':
                     $path = $request->get('path');
                     return Workspace::diff((int)$request->get('chat'), $path === null || $path === '' ? null : (string)$path);
@@ -111,6 +116,10 @@ final class PanelController extends Controller
                     return ['ok' => true];
                 case 'save':
                     return Workspace::saveAttachment((int)($data['chat'] ?? 0), (int)($data['id'] ?? 0), (string)($data['path'] ?? ''));
+                case 'removeProject':
+                    return Workspace::trashProject((string)($data['confirm'] ?? ''));
+                case 'restore':
+                    return Workspace::restoreProject((int)($data['id'] ?? 0));
             }
         } catch (HttpException $e) {
             $response->format = Response::FORMAT_JSON;
@@ -157,7 +166,7 @@ final class PanelController extends Controller
         }
         // State for the list: a run in progress or an action waiting for confirmation.
         $working = (new \yii\db\Query())->from(['r'=>ChatApi::RUN])->where('r.chat_id = c.id')->andWhere(['r.status'=>ChatApi::ACTIVE]);
-        $rows = $query->select(['c.id','c.title','c.project_id','c.is_pinned',
+        $rows = $query->select(['c.id','c.title','c.project_id','c.is_pinned','draft'=>'c.workspace_changed','removed'=>new \yii\db\Expression("c.workspace_state = 'removed'"),
                 'working'=>new \yii\db\Expression('EXISTS(' . $working->select('r.id')->createCommand()->rawSql . ')'),
                 'waiting'=>new \yii\db\Expression('c.pending IS NOT NULL')])
             ->orderBy(['c.updated_at'=>SORT_DESC,'c.id'=>SORT_DESC])->all();
@@ -165,6 +174,8 @@ final class PanelController extends Controller
             if (!isset($names[$row['project_id']])) { $row['project_id'] = null; }
             $row['working'] = (bool)$row['working'];
             $row['waiting'] = (bool)$row['waiting'];
+            $row['draft'] = $row['draft'] === null ? 0 : (int)$row['draft'];
+            $row['removed'] = (bool)$row['removed'];
         }
         return ['chats'=>$rows,'projects'=>$projects];
     }

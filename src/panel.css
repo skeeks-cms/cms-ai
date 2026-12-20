@@ -288,3 +288,14 @@ html.sx-ai-open,html.sx-ai-open body{overflow:hidden!important}
 .sx-ai-panel .sx-ai-proposal p{margin:.2rem 0 .5rem;overflow-wrap:anywhere}
 .sx-ai-file-size{font-size:.88em;color:var(--sx-color-text-muted,inherit)}
 @media(max-width:760px){.sx-ai-fm-tabs{margin-inline-start:.3rem}.sx-ai-fm-head>strong{display:none}.sx-ai-fm-row.sx-ai-fm-change{grid-template-columns:1.6rem minmax(0,1fr) auto}.sx-ai-fm-row.sx-ai-fm-change .sx-ai-fm-meta{display:none}}
+/* The project's trash (step З1в-7): entries with «Вернуть», the confirmation of a deletion with the project's name typed. */
+.sx-ai-fm .sx-ai-fm-trash[aria-pressed="true"]{background:var(--sx-color-surface-hover,rgba(127,127,127,.15))}
+.sx-ai-fm-danger{color:var(--sx-color-danger,#d33)!important;border-color:currentColor!important}
+.sx-ai-fm-danger:disabled{opacity:.5}
+.sx-ai-fm-trash-row{grid-template-columns:minmax(0,1fr) auto;padding:.45rem 0}
+.sx-ai-fm-trash-text{display:flex;flex-wrap:wrap;gap:.2rem .35rem;align-items:baseline;min-width:0}
+.sx-ai-fm-trash-row .sx-ai-iconbtn{border:1px solid var(--sx-color-border)}
+.sx-ai-fm-remove{display:flex;flex-direction:column;gap:.55rem;max-width:40rem}
+.sx-ai-fm-remove p{margin:0}
+.sx-ai-fm-remove label{display:flex;flex-direction:column;gap:.3rem;font-weight:normal}
+@media(max-width:760px){.sx-ai-fm-trash-row{grid-template-columns:1fr}}

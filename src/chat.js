@@ -30,12 +30,18 @@ function actionButton(label,fn){
 // project. The files live in real folders of the executor; the site checks the rights of every operation and shows
 // only paths relative to the project (skeeks/cms-ai-service Workspace).
 const folder=el("folder");
-const fm={scope:"project",items:[],cwd:"",file:null,box:null,offline:false,canWrite:false,usage:null,draft:true,diff:null,select:null,divergence:null,refreshing:null};
+const fm={scope:"project",items:[],cwd:"",file:null,box:null,offline:false,canWrite:false,usage:null,draft:true,diff:null,select:null,divergence:null,refreshing:null,
+ canAdmin:false,removed:null,trashView:false,trash:null,confirming:false};
 const fmSvg=d=>{const s=document.createElementNS("http://www.w3.org/2000/svg","svg");s.setAttribute("viewBox","0 0 24 24");s.setAttribute("aria-hidden","true");
  const p=document.createElementNS("http://www.w3.org/2000/svg","path");p.setAttribute("d",d);s.append(p);return s;};
 const fmIcons={dir:"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",file:"M7 3h7l5 5v13H7zM14 3v5h5",
  image:"M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4",code:"M9 8l-4 4 4 4M15 8l4 4-4 4",up:"M12 19V5M5 12l7-7 7 7",plus:"M12 5v14M5 12h14",close:"M6 6l12 12M18 6L6 18",more:"M5 12h.01M12 12h.01M19 12h.01",
- zip:"M12 3v12M7 10l5 5 5-5M5 21h14",sync:"M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2M20 4v5h-5M4 20v-5h5",send:"M5 12h14M13 6l6 6-6 6"};
+ zip:"M12 3v12M7 10l5 5 5-5M5 21h14",sync:"M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2M20 4v5h-5M4 20v-5h5",send:"M5 12h14M13 6l6 6-6 6",
+ trash:"M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",undo:"M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"};
+const fmDay=t=>t?new Date(t*1000).toLocaleDateString("ru-RU",{day:"numeric",month:"long",year:"numeric"}).replace(/\s*г\.$/,""):"";
+/** «Files of this chat were removed with the project's files…» — the same words as the service's refusal. */
+const removedText=r=>"Файлы этого чата удалены вместе с файлами проекта"+(r?.at?" "+fmDay(r.at):"")+". Переписка сохранена как история работ, новые поручения в этом чате не выполняются — начните новый чат."
+ +(r?.until?" Администратор может вернуть файлы из корзины до "+fmDay(r.until)+".":"");
 const fmKind=p=>/\.(png|jpe?g|webp|gif|svg)$/i.test(p)?"image":/\.(html?|css|js|json|md|txt|xml|svg|php)$/i.test(p)?"code":"file";
 const fmText=p=>/\.(html?|css|js|mjs|json|md|txt|xml|svg|csv|yml|yaml|php|py|sh|sql|ini|conf)$/i.test(p);
 const fmImage={png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp",gif:"image/gif"};
@@ -69,16 +75,16 @@ function fmBtn(label,icon,fn,cls=""){
  const t=document.createElement("span");t.textContent=label;b.append(t);b.onclick=fn;return b;
 }
 function fmStatus(text,error){const s=fm.box?.querySelector(".sx-ai-fm-status");if(!s)return;s.textContent=text||"";s.classList.toggle("is-error",!!error);}
-const fmEditable=()=>fm.scope==="draft"?!!chatId:fm.canWrite;
+const fmEditable=()=>fm.scope==="draft"?!!chatId && !fm.removed:fm.canWrite;
 async function fmLoad(){
  const scope=fm.scope;
  try{
-  if(scope==="changes"){fm.diff=chatId?await fmFetch(filesUrl("diff",{chat:chatId})):null;}
+  if(scope==="changes"){fm.diff=chatId?await fmFetch(filesUrl("diff",{chat:chatId})):null;fm.removed=fm.diff?.workspace?.removed||null;}
   else{
    const d=await fmFetch(filesUrl("list",{chat:scope==="draft"?chatId:null}));
    if(scope!==fm.scope)return;
-   fm.items=d.files||[];fm.draft=d.draft!==false;fm.offline=!!d.offline;
-   if(scope==="project"){fm.canWrite=!!d.canWrite;fm.usage=d.usage||null;rowValue("folder",String(fm.items.length||""));}
+   fm.items=d.files||[];fm.draft=d.draft!==false;fm.offline=!!d.offline;fm.removed=scope==="draft"?d.workspace?.removed||null:null;
+   if(scope==="project"){fm.canWrite=!!d.canWrite;fm.canAdmin=!!d.canAdmin;fm.usage=d.usage||null;rowValue("folder",String(fm.items.length||""));}
   }
   if(scope!==fm.scope)return;
   if(fm.cwd && fm.scope!=="changes" && !fmFolders().has(fm.cwd))fm.cwd="";
@@ -157,6 +163,7 @@ function fmUsage(u){
 function fmEmpty(text){return Object.assign(document.createElement("p"),{className:"sx-ai-note sx-ai-fm-empty",textContent:text});}
 function fmList(){
  const wrap=document.createElement("div");wrap.className="sx-ai-fm-list";
+ if(fm.scope==="draft" && fm.removed){wrap.append(fmEmpty(removedText(fm.removed)));return wrap;}
  if(fm.scope==="draft" && (!chatId || !fm.draft)){wrap.append(fmEmpty(chatId?"Черновик появится после первого поручения в этом чате.":"Откройте чат, чтобы увидеть его черновик."));return wrap;}
  if(fm.scope==="project" && fm.usage?.quota)wrap.append(fmUsage(fm.usage));
  if(fm.offline)wrap.append(Object.assign(document.createElement("p"),{className:"sx-ai-note sx-ai-fm-offline",textContent:"Исполнитель SkeekS AI сейчас недоступен: показан последний известный список, открыть и изменить файлы нельзя."}));
@@ -343,9 +350,10 @@ function fmTabs(){
   b.disabled=b.dataset.fmScope!=="project" && !chatId;
   b.title=b.disabled?"Откройте чат":"";
  }
- const editable=fmEditable() && fm.scope!=="changes";
+ const editable=fmEditable() && fm.scope!=="changes" && !fm.trashView;
  fm.box.querySelector(".sx-ai-fm-upload").hidden=!editable;
- fm.box.querySelector(".sx-ai-fm-zip").hidden=fm.scope==="changes" || (fm.scope==="draft" && !fm.draft);
+ const trash=fm.box.querySelector(".sx-ai-fm-trash");trash.hidden=!fm.canAdmin || fm.scope!=="project";trash.setAttribute("aria-pressed",String(fm.trashView));
+ fm.box.querySelector(".sx-ai-fm-zip").hidden=fm.scope==="changes" || fm.trashView || (fm.scope==="draft" && !fm.draft);
 }
 function fmRender(){
  const box=fm.box;
@@ -353,8 +361,72 @@ function fmRender(){
  box.querySelector(".sx-ai-fm-crumbs").replaceWith(fmCrumbs());
  box.querySelector(".sx-ai-fm-tree").replaceChildren(fmTree());
  box.querySelector(".sx-ai-fm-body").classList.toggle("is-flat",fm.scope==="changes");
- if(fm.scope==="changes")box.querySelector(".sx-ai-fm-main").replaceChildren(fmChanges());
+ if(fm.scope==="project" && fm.trashView)box.querySelector(".sx-ai-fm-main").replaceChildren(fm.confirming?fmRemoveForm():fmTrash());
+ else if(fm.scope==="changes")box.querySelector(".sx-ai-fm-main").replaceChildren(fm.removed?fmEmpty(removedText(fm.removed)):fmChanges());
  else if(!fm.file)box.querySelector(".sx-ai-fm-main").replaceChildren(fmList());
+}
+// The project's trash (administrator): deleted files of the project wait here for their term and can come back.
+async function fmTrashLoad(){
+ try{fm.trash=await fmFetch(filesUrl("trash"));}catch(e){fm.trash={items:[],error:e.message};}
+ if(fm.box && !fm.box.hidden && fm.trashView)fmRender();
+}
+function fmTrashShow(on){
+ fm.trashView=on;fm.confirming=false;fm.file=null;fm.cwd="";
+ if(on){fm.trash=null;fmTrashLoad();}
+ fmStatus("");fmRender();
+}
+const fmReason={deleted:"",site_deleted:" · сайт удалён",site_disabled:" · сайт отключён"};
+function fmTrash(){
+ const wrap=document.createElement("div");wrap.className="sx-ai-fm-list sx-ai-fm-trashview";
+ const actions=document.createElement("div");actions.className="sx-ai-fm-actions";
+ actions.append(fmBtn("К файлам проекта","up",()=>fmTrashShow(false)));
+ if(fm.trash)actions.append(fmBtn("Удалить файлы проекта…","trash",()=>{fm.confirming=true;fmRender();},"sx-ai-fm-danger"));
+ wrap.append(actions);
+ if(!fm.trash){wrap.append(fmEmpty("Загружаю корзину…"));return wrap;}
+ if(fm.trash.error){wrap.append(fmEmpty(fm.trash.error));return wrap;}
+ if(!fm.trash.items.length){wrap.append(fmEmpty("Корзина пуста. Удалённые файлы проекта хранятся здесь 30 дней — за это время их можно вернуть."));return wrap;}
+ for(const t of fm.trash.items){
+  const row=document.createElement("div");row.className="sx-ai-fm-row sx-ai-fm-trash-row";
+  const text=document.createElement("span");text.className="sx-ai-fm-trash-text";
+  text.append(Object.assign(document.createElement("strong"),{textContent:"Удалены "+fmDate(t.at)}),
+   Object.assign(document.createElement("span"),{className:"sx-ai-fm-meta",textContent:[t.user,(fmReason[t.reason]??"").replace(" · ",""),fmSize(t.bytes),
+    t.chats?"чатов с черновиками: "+t.chats:"","вернуть можно до "+fmDay(t.until)].filter(Boolean).join(" · ")}));
+  const back=fmBtn("Вернуть","undo",async()=>{
+   back.disabled=true;fmStatus("Возвращаю файлы проекта…");
+   try{const r=await fmPost("restore",{id:t.id});fmStatus("Файлы проекта возвращены"+(r.chats?", у чатов снова есть черновики ("+r.chats+")":"")+".");fm.trashView=false;await refreshChat();await fmLoad();fmRender();}
+   catch(e){back.disabled=false;fmStatus(e.message,true);}
+  });
+  row.append(text,back);wrap.append(row);
+ }
+ return wrap;
+}
+function fmRemoveForm(){
+ const name=fm.trash?.name||"";
+ const wrap=document.createElement("form");wrap.className="sx-ai-fm-list sx-ai-fm-remove";
+ const say=t=>Object.assign(document.createElement("p"),{textContent:t});
+ wrap.append(Object.assign(document.createElement("strong"),{textContent:"Удалить файлы проекта «"+name+"»?"}),
+  say("Файлы проекта с историей изменений, черновики всех его чатов и вложения перейдут в корзину. Там они хранятся 30 дней: за это время администратор может их вернуть, потом они удаляются окончательно."),
+  say("Чаты останутся как история работ, но без файлов: новые поручения в них выполняться не будут. Новые чаты начнут проект с пустой папкой."),
+  say("Резервные копии исполнителя хранятся по своим срокам — до 12 месяцев."));
+ const label=Object.assign(document.createElement("label"),{textContent:"Для подтверждения введите название проекта: "+name});
+ const input=Object.assign(document.createElement("input"),{className:"form-control",autocomplete:"off"});input.setAttribute("aria-label","Название проекта");
+ label.append(input);
+ const go=fmBtn("Удалить в корзину","trash",()=>{},"sx-ai-fm-danger");go.type="submit";go.disabled=true;
+ input.oninput=()=>{go.disabled=input.value.trim().toLowerCase()!==name.trim().toLowerCase();};
+ const actions=document.createElement("div");actions.className="sx-ai-fm-actions";
+ actions.append(go,fmBtn("Отмена","",()=>{fm.confirming=false;fmRender();}));
+ wrap.append(label,actions);
+ wrap.onsubmit=async e=>{
+  e.preventDefault();if(go.disabled)return;go.disabled=true;fmStatus("Переношу файлы проекта в корзину…");
+  try{
+   const r=await fmPost("removeProject",{confirm:input.value});
+   fm.confirming=false;fm.items=[];fm.usage=null;
+   fmStatus("Файлы проекта перенесены в корзину. Вернуть их можно до "+fmDay(r.trash?.until)+".");
+   await refreshChat();fm.trash=null;fmRender();await fmTrashLoad();
+  }catch(err){go.disabled=false;fmStatus(err.message,true);}
+ };
+ setTimeout(()=>input.focus(),0);
+ return wrap;
 }
 function fmBuild(){
  const box=document.createElement("section");box.className="sx-ai-fm";box.hidden=true;box.setAttribute("aria-label","Файлы проекта");
@@ -369,7 +441,7 @@ function fmBuild(){
   b.onclick=()=>fmScope(scope);tabs.append(b);
  }
  head.append(Object.assign(document.createElement("strong"),{textContent:"Файлы проекта"}),tabs,Object.assign(document.createElement("span"),{className:"sx-ai-fm-space"}));
- head.append(fmBtn("Загрузить","up",()=>input.click(),"sx-ai-fm-upload"),input,
+ head.append(fmBtn("Корзина","trash",()=>fmTrashShow(!fm.trashView),"sx-ai-fm-trash"),fmBtn("Загрузить","up",()=>input.click(),"sx-ai-fm-upload"),input,
   fmBtn("Скачать архивом","zip",()=>{location.href=filesUrl("archive",{path:fm.cwd,chat:fmChat()});},"sx-ai-fm-zip"),fmBtn("Закрыть","close",fmClose));
  const body=document.createElement("div");body.className="sx-ai-fm-body";
  body.append(Object.assign(document.createElement("nav"),{className:"sx-ai-fm-tree",ariaLabel:"Папки"}),Object.assign(document.createElement("div"),{className:"sx-ai-fm-main"}));
@@ -387,7 +459,8 @@ function fmBuild(){
 }
 function fmScope(scope){
  if(scope!=="project" && !chatId)scope="project";
- if(fm.scope!==scope){fm.scope=scope;fm.cwd="";fm.file=null;fm.items=[];fm.diff=null;fm.select=null;fm.divergence=null;fm.refreshing=null;}
+ if(fm.scope!==scope){fm.scope=scope;fm.cwd="";fm.file=null;fm.items=[];fm.diff=null;fm.select=null;fm.divergence=null;fm.refreshing=null;fm.removed=null;}
+ if(scope!=="project")fm.trashView=false;
  fmStatus("");fmRender();fmLoad();
 }
 function fmShow(scope){
@@ -412,6 +485,12 @@ folder.onclick=()=>{if(fm.box && !fm.box.hidden)fmClose();else fmShow();};
 async function refreshChat(){if(chatId)await open({chat:chatId}).catch(()=>{});}
 function renderWorkspace(data){
  const bar=el("wsbar"),ws=data.workspace||{};
+ if(data.chatId && ws.removed){
+  // The chat's files went with the project's files to the trash: the history stays, new runs do not start.
+  bar.hidden=false;bar.querySelector(".sx-ai-wsbar-text").textContent=removedText(ws.removed);
+  el("wsTransfer").hidden=true;el("wsFiles").hidden=true;return;
+ }
+ el("wsFiles").hidden=false;
  const changed=data.chatId && ws.canRead && ws.changed>0;
  bar.hidden=!changed;
  if(!changed)return;
@@ -473,7 +552,7 @@ function drawSidebar({chats,projects},query){
    more.setAttribute("aria-haspopup","menu");more.setAttribute("aria-expanded","false");
    more.setAttribute("aria-label","Действия с чатом «"+c.title+"»");more.textContent="⋯";
    row.append(button,...(mark?[mark]:[]),more);section.append(row);
-   chatInfo.set(Number(c.id),{title:c.title,pinned,project:c.project_id?Number(c.project_id):null});
+   chatInfo.set(Number(c.id),{title:c.title,pinned,project:c.project_id?Number(c.project_id):null,draft:Number(c.draft)||0,removed:!!c.removed});
  }
  el("listStatus").textContent=chats.length?"":query?"Совпадений нет":"Чатов пока нет";
  const current=chats.find(c=>Number(c.id)===chatId);
@@ -517,7 +596,9 @@ function openMenu(id,owner){
   fill(select,menuItem("Назад",main));
  };
  const confirmDelete=()=>{
-  const text=document.createElement("p");text.textContent="Удалить чат и всю переписку навсегда? Вернуть его будет нельзя.";
+  const text=document.createElement("p");text.textContent="Удалить чат и всю переписку навсегда? Вернуть его будет нельзя."
+   +(info.draft>0?" В черновике чата "+(info.draft===1?"1 файл не перенесён":info.draft+" файлов не перенесены")+" в проект — они тоже будут удалены.":"")
+   +(info.draft>0||info.removed?"":" Черновик чата и его вложения тоже удаляются.");
   const status=document.createElement("p");status.className="sx-ai-menu-error";
   fill(text,menuItem("Удалить навсегда",async()=>{
    try{

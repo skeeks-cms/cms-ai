@@ -84,13 +84,12 @@ final class ChatStoreController extends BearerAuthenticatedController
             $attachments = (new Query())->from(['a'=>'{{%cms_ai_attachment}}'])
                 ->innerJoin(['m'=>self::MESSAGE], 'm.id = a.message_id')->where(['m.chat_id'=>$chat['id']]);
             if ($op === 'file') {
-                $file = $attachments->select(['a.name','a.content','a.store_key'])->andWhere(['a.id'=>(int)$data['fileId']])->one();
-                if (!$file) {
+                $file = $attachments->select(['a.name','a.store_key'])->andWhere(['a.id'=>(int)$data['fileId']])->one();
+                // Attachments live in the executor's store and are read there by their key (no bytes in the database).
+                if (!$file || $file['store_key'] === null) {
                     throw new NotFoundHttpException();
                 }
-                // An attachment in the executor's store is read there by its key; an older one comes with its bytes.
-                return $file['store_key'] !== null ? ['name'=>$file['name'],'key'=>$file['store_key']]
-                    : ['name'=>$file['name'],'base64'=>base64_encode(is_resource($file['content']) ? stream_get_contents($file['content']) : (string)$file['content'])];
+                return ['name'=>$file['name'],'key'=>$file['store_key']];
             }
             if ($op === 'get') {
                 $sessions = (new Query())->from(self::SESSION)

@@ -112,9 +112,11 @@ final class DraftJob
             $api = Yii::$app->cmsMcp;
             if (!$row['done'] && $index===(int)$input['index']) {
                 if ($index===0) {
-                    $file = self::attachment($row['chat_id'],$payload['attachment_id'])->select(['a.name','a.content'])->one();
-                    if (!$file) { throw new BadRequestHttpException('Вложение удалено.'); }
-                    $saved = $api->executeTool('cms_storage_file_upload',['cluster_id'=>Yii::$app->params['aiJobStorageCluster'] ?? null,'filename'=>$file['name'],'base64'=>base64_encode($file['content']),'cms_site_id'=>(int)$site->id],$token);
+                    $file = self::attachment($row['chat_id'],$payload['attachment_id'])->select(['a.name','a.store_key'])->one();
+                    if (!$file || $file['store_key'] === null) { throw new BadRequestHttpException('Вложение удалено.'); }
+                    // The bytes live in the executor's store (step З1в-7: no attachment bytes in the database).
+                    $bytes = \skeeks\cms\ai\service\Workspace::stored((int)$site->id, (string)$file['store_key']);
+                    $saved = $api->executeTool('cms_storage_file_upload',['cluster_id'=>Yii::$app->params['aiJobStorageCluster'] ?? null,'filename'=>$file['name'],'base64'=>base64_encode($bytes),'cms_site_id'=>(int)$site->id],$token);
                     $result = ['id'=>$saved['id'],'name'=>$file['name'],'url'=>$saved['url']];
                 } else {
                     $page = $payload['pages'][$index-1];
