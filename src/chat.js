@@ -838,6 +838,9 @@ function render(data){
  el("engineLabel").hidden=engines.length<2 || !!data.chatId;
  el("engineName").hidden=!data.chatId;
  el("engineName").textContent=names[data.engine]||data.engine||"";
+ // Only an administrator gets it: a profile switched on in the settings whose permission rbac/init has not created yet.
+ el("setup").hidden=!data.setupNotice;
+ el("setup").textContent=data.setupNotice||"";
  renderModels(data.chatId?data.engine:picker.value,data.chatId?data.model:el("model").value,data.chatId?data.effort:el("effort").value);
  const scroll=el("scroll");
  const follow=chatId!==data.chatId || scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<80;
