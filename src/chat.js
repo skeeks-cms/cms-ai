@@ -970,7 +970,8 @@ function showChats(open){
 toggle.onclick=()=>showChats(!panel.classList.contains("sx-ai-show-chats"));
 el("newChat").onclick=()=>{
  stopPolling();showChats(false);
- render({...current,chatId:null,title:"Новый чат",engine:el("engine").value,history:[],files:[],pending:null,proposal:null,workspace:{...(current?.workspace||{}),changed:null,state:null},run:null,events:[],lastEventId:0,company:context?Number(context):null});
+ // A new chat keeps the window's common state (rights, limits, project) but nothing of the previous chat: its context, steps.
+ render({...current,chatId:null,title:"Новый чат",engine:el("engine").value,history:[],files:[],pending:null,proposal:null,context:null,steps:null,runStats:null,workspace:{...(current?.workspace||{}),changed:null,state:null},run:null,events:[],lastEventId:0,company:context?Number(context):null});
  panel.querySelector("[data-sx-rte-editor]")?.focus();
 };
 el("chats").onclick=e=>{
@@ -1012,6 +1013,7 @@ const contextColors={rules:"#d97757",catalog:"#5b8def",skills:"#a77bdc",attachme
 function renderContext(c){
  const body=el("ctx").querySelector(".sx-ai-context-body");
  if(!c)rowValue("ctx");
+ else if(!c.used)rowValue("ctx","нет данных");
  else{
   const share=c.window?Math.min(100,Math.round(c.used/c.window*100)):null,meter=document.createElement("span"),fill=document.createElement("i");
   meter.className="sx-ai-row-meter";fill.style.width=(share??0)+"%";meter.append(fill);
@@ -1022,23 +1024,26 @@ function renderContext(c){
  const pct=c.window?Math.min(100,Math.round(c.used/c.window*100)):null;
  head.innerHTML="";
  const left=document.createElement("strong");left.textContent=pct!==null?pct+"% занято":"Занято";
- const right=document.createElement("span");right.textContent=fmt.tokens(c.used)+(c.window?" / "+fmt.tokens(c.window):"");
+ // An engine that did not report the size of its last call (runs before the executor counted it) is not «0».
+ const right=document.createElement("span");right.textContent=c.used?fmt.tokens(c.used)+(c.window?" / "+fmt.tokens(c.window):""):"движок не сообщил объём"+(c.window?" · окно "+fmt.tokens(c.window):"");
  head.append(left,right);
  const bar=document.createElement("div");bar.className="sx-ai-context-bar";
- const total=c.window||c.used||1;
- for(const p of c.parts){const seg=document.createElement("span");seg.style.width=(p.tokens/total*100)+"%";seg.style.background=contextColors[p.key]||"#888";seg.title=p.title;bar.append(seg);}
+ // Without the engine's size the parts are only the service's own estimate: no «engine» row, the bar is their sum.
+ const parts=c.used?c.parts:c.parts.filter(p=>p.key!=="engine");
+ const total=c.window||c.used||parts.reduce((n,p)=>n+p.tokens,0)||1;
+ for(const p of parts){const seg=document.createElement("span");seg.style.width=(p.tokens/total*100)+"%";seg.style.background=contextColors[p.key]||"#888";seg.title=p.title;bar.append(seg);}
  const list=document.createElement("table");list.className="sx-ai-context-table";
- for(const p of c.parts){
+ for(const p of parts){
   const tr=document.createElement("tr"),name=document.createElement("td"),val=document.createElement("td"),share=document.createElement("td");
   const dot=document.createElement("i");dot.style.background=contextColors[p.key]||"#888";name.append(dot,document.createTextNode(p.title));
-  val.textContent="≈ "+fmt.tokens(p.tokens);share.textContent=c.used?(p.tokens/c.used*100).toLocaleString("ru-RU",{maximumFractionDigits:1})+"%":"";
+  val.textContent="≈ "+fmt.tokens(p.tokens);share.textContent=c.used && p.tokens<=c.used?(p.tokens/c.used*100).toLocaleString("ru-RU",{maximumFractionDigits:1})+"%":"";
   tr.append(name,val,share);list.append(tr);
  }
  const notes=[];
- if(c.cached)notes.push("Из кеша "+fmt.tokens(c.cached)+" ("+Math.round(c.cached/c.used*100)+"%).");
- if(c.compactAt)notes.push(c.used<c.compactAt?"До сжатия истории ≈ "+fmt.tokens(c.compactAt-c.used)+".":"Движок сжимает историю.");
+ if(c.cached && c.used)notes.push("Из кеша "+fmt.tokens(c.cached)+" ("+Math.round(c.cached/c.used*100)+"%).");
+ if(c.compactAt && c.used)notes.push(c.used<c.compactAt?"До сжатия истории ≈ "+fmt.tokens(c.compactAt-c.used)+".":"Движок сжимает историю.");
  if(c.model)notes.push("Модель: "+c.model+".");
- notes.push("Объём — по данным движка на последнем обращении; разбивка — оценка по объёму текста.");
+ notes.push((c.windowSource==="engine"?"Размер окна сообщил движок. ":"")+"Объём — по данным движка на последнем обращении; разбивка — оценка по объёму текста.");
  const note=document.createElement("p");note.className="sx-ai-note";note.textContent=notes.join(" ");
  body.replaceChildren(head,bar,list,note);
 }
