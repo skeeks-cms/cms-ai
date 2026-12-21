@@ -708,6 +708,10 @@ function unitsText(stat){
  if(!stat.units)return stat.unitsUnknown?"юниты не посчитаны: для модели не задан расход":"";
  return (stat.unitsEstimated?"≈ ":"")+fmt.units(stat.units)+(stat.unitsEstimated?" (движок не сообщил расход, оценка по времени)":"")+(stat.unitsUnknown?" (часть поручений без расхода в юнитах)":"");
 }
+function runCost(stat){
+ return Object.assign(document.createElement("p"),{className:"sx-ai-note sx-ai-run-cost",
+  textContent:[stat.seconds?fmt.seconds(stat.seconds):"",unitsText(stat),stat.tokens?fmt.tokens(stat.tokens)+" токенов"+(stat.cached?" (из кеша "+fmt.tokens(stat.cached)+")":""):"",fmt.usd(stat.cost)].filter(Boolean).join(" · ")});
+}
 function doneSteps(texts,stat){
  const box=document.createElement("details");box.className="sx-ai-steps-done";
  const summary=document.createElement("summary");
@@ -776,7 +780,7 @@ function renderQueue(){
 function flushQueue(){
  if(!queued || active(run) || pending || busy)return;
  // Refused by the balance: the message stays queued with the reason, the employee removes it or waits.
- if(!current?.limitNotice && unitsRefusal()){el("status").textContent=unitsRefusal();return;}
+ if(!current?.limitNotice && unitsRefusal()){el("status").textContent=el("limit").hidden?unitsRefusal():"";return;}
  const next=queued;queued=null;renderQueue();
  sendMessage(next.message,next.uploads);
 }
@@ -844,8 +848,11 @@ function unitsRefusal(){
  if(!u || !u.refusal)return null;
  if(u.reason==="unpriced"){
   const engine=chatId?current.engine:el("engine").value,model=el("model").value;
-  const stateEngine=current.chatId?current.engine:(current.engines||[])[0],stateModel=current.chatId?(current.model||""):"";
-  if(engine!==stateEngine || (model!==stateModel && !(model && !stateModel && ((current.models||{})[engine]||[]).length===1)))return null;
+  // The service counts it for the chat's model, or the single model of a profile that offers no choice.
+  const list=(current.models||{})[engine]||[];
+  const stateEngine=current.chatId?current.engine:(current.engines||[])[0];
+  const stateModel=(current.chatId?(current.model||""):"")||(list.length===1?list[0].id:"");
+  if(engine!==stateEngine || model!==stateModel)return null;
  }
  return u.refusal;
 }
@@ -934,6 +941,8 @@ function render(data){
   el("messages").append(item);
   const steps=entry.role==="user" && data.steps?.[entry.id];
   if(steps && steps.length)el("messages").append(doneSteps(steps,data.runStats?.[entry.id]));
+  // With the unit account on, an answer without steps still says what it cost (without it — as before: nothing).
+  else if(entry.role==="user" && data.runStats?.[entry.id]?.units!==undefined)el("messages").append(runCost(data.runStats[entry.id]));
   if(entry.role==="assistant" && newAnswer && Number(entry.id)>seenAnswer)typeIn(item);
  }
  renderProposal(data);
@@ -994,7 +1003,8 @@ async function sendMessage(message,uploads){
  const refusal=current?.limitNotice?null:unitsRefusal();
  if(refusal){
   if(!editor.innerText.trim() && message)editor.textContent=message;
-  el("status").textContent=refusal;return;
+  // The line under the composer already says it; the status repeats it only when that line is not shown.
+  el("status").textContent=el("limit").hidden?refusal:"";return;
  }
  const bubble=document.createElement("article");bubble.className="user";
  bubble.textContent=message || "Прикреплённые файлы: "+uploads.length;
@@ -1124,7 +1134,7 @@ let usageChat;
 // «Расход» with the unit account on (d.unitsEnabled): units for everybody; tokens and the price only when they came (d.tokens).
 let usageUnits=false;
 const tokensOf=r=>r.input===undefined?"":fmt.tokens(r.input+r.output)+(r.cached?" (кеш "+fmt.tokens(r.cached)+")":"")+(r.cost!==null && r.cost!==undefined?" · "+fmt.usd(r.cost):"");
-const unitsOf=r=>r.units?(r.unitsEstimated?"≈ ":"")+fmt.units(r.units)+(r.unitsUnknown?" + без расхода: "+r.unitsUnknown:""):r.unitsUnknown?"без расхода в юнитах: "+r.unitsUnknown:"0 юнитов";
+const unitsOf=r=>r.units?(r.unitsEstimated?"≈ ":"")+fmt.units(r.units)+(r.unitsUnknown?" · без расхода в юнитах: "+r.unitsUnknown:""):r.unitsUnknown?"без расхода в юнитах: "+r.unitsUnknown:"0 юнитов";
 function usageTable(title,rows,label,value){
  if(!rows || !rows.length)return null;
  const wrap=document.createElement("div");wrap.className="sx-ai-usage-group";
