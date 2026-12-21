@@ -24,6 +24,7 @@ $icon = static function (string $path): string {
 </nav>
 <section class="sx-ai-conversation" aria-label="Переписка" data-sx-attach-zone><div class="sx-ai-dropzone" aria-hidden="true"><div><?= $icon('M12 16V4M7 9l5-5 5 5M5 20h14') ?><strong>Отпустите, чтобы прикрепить</strong><span>До 4 файлов, каждый до 25 МБ</span></div></div><div id="sx-ai-scroll"><h2 id="sx-ai-title"></h2><p id="sx-ai-context"></p><section id="sx-ai-messages" aria-live="polite"></section><aside hidden id="sx-ai-preview" class="sx-ai-pending"><strong>Действие в CRM</strong><div class="sx-ai-pending-body"></div><div class="sx-ai-actions"><button type="button" class="sx-button sx-button--primary" id="sx-ai-confirm">Подтвердить</button><button type="button" class="sx-button sx-button--secondary" id="sx-ai-reject">Отклонить</button></div></aside><aside hidden id="sx-ai-proposal" class="sx-ai-pending sx-ai-proposal"><strong>Агент предлагает перенести файлы в проект</strong><p class="sx-ai-proposal-text"></p><p class="sx-ai-note">Проект не изменится, пока вы не подтвердите перенос.</p><div class="sx-ai-actions"><button type="button" class="sx-button sx-button--primary" id="sx-ai-proposalTransfer">Посмотреть и перенести</button><button type="button" class="sx-button sx-button--secondary" id="sx-ai-proposalDismiss">Отклонить</button></div></aside></div><div class="sx-ai-composer">
 <div id="sx-ai-wsbar" class="sx-ai-wsbar" hidden><?= $icon('M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z') ?><span class="sx-ai-wsbar-text"></span><button type="button" class="sx-ai-iconbtn" id="sx-ai-wsFiles"><span>Файлы черновика</span></button><button type="button" class="sx-ai-iconbtn" id="sx-ai-wsTransfer"><span>Перенести в проект…</span></button></div>
+<p id="sx-ai-unitsWarn" class="sx-ai-units-warn" role="status" hidden></p>
 <div id="sx-ai-queue" class="sx-ai-queue" hidden><span class="sx-ai-queue-label">В очереди:</span> <span id="sx-ai-queueText"></span><button type="button" class="sx-ai-iconbtn" id="sx-ai-queueSend" title="Передать сообщение агенту сейчас, не дожидаясь ответа"><?= $icon('M12 19V5M6 11l6-6 6 6') ?><span>Дослать сейчас</span></button><button type="button" class="sx-ai-iconbtn" id="sx-ai-queueCancel" title="Убрать из очереди"><?= $icon('M6 6l12 12M18 6L6 18') ?><span>Убрать</span></button></div>
 <form class="sx-ai-box">
 <?= AttachmentsInputWidget::widget(['name' => 'uploads', 'maxSize' => \skeeks\cms\ai\service\Workspace::MAX_ATTACHMENT, 'options' => ['id' => 'sx-ai-files']]) ?>
@@ -47,6 +48,7 @@ $icon = static function (string $path): string {
 <label id="sx-ai-effortLabel" class="sx-ai-chip" hidden title="Глубина рассуждений: выше — точнее, но дольше и больше токенов"><span class="sx-ai-visually-hidden">Глубина рассуждений</span><select id="sx-ai-effort"></select></label>
 <span class="sx-ai-spacer"></span>
 <p id="sx-ai-job" role="status"></p>
+<span id="sx-ai-balance" class="sx-ai-balance" hidden></span>
 </div>
 <p id="sx-ai-status" role="status"></p>
 <p id="sx-ai-setup" class="sx-ai-note sx-ai-setup" role="note" hidden></p>

@@ -305,3 +305,10 @@ html.sx-ai-open,html.sx-ai-open body{overflow:hidden!important}
 .sx-ai-fm-remove p{margin:0}
 .sx-ai-fm-remove label{display:flex;flex-direction:column;gap:.3rem;font-weight:normal}
 @media(max-width:760px){.sx-ai-fm-trash-row{grid-template-columns:1fr}}
+/* Unit account (step У2-5): the balance next to the composer, the warning line above it. */
+.sx-ai-balance{flex:none;white-space:nowrap}
+.sx-ai-balance.is-debt{color:var(--sx-color-danger-on-surface,var(--sx-color-danger,#d33))}
+.sx-ai-units-warn{margin:0 0 .5rem;padding:.4rem .7rem;border-radius:.5rem;font-size:.9em;background:var(--sx-color-warning-soft,#fff4d6);color:var(--sx-color-warning-on-soft,inherit)}
+.sx-ai-unit-account p{margin:.2rem 0;font-size:.92em}
+.sx-ai-unit-account .sx-ai-fm-usage{margin:.3rem 0}
+.sx-ai-limit-link{margin-inline-start:.4rem}
