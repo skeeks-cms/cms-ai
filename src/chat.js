@@ -834,7 +834,10 @@ function form(fields,label,submit,...others){
 const field=(label,control,hint)=>h("label",{className:"sx-ai-field"},h("span",{textContent:label}),control,hint && h("span",{className:"sx-ai-note",textContent:hint}));
 const nameInput=value=>h("input",{className:"form-control",type:"text",maxLength:120,required:true,value:value||"",autocomplete:"off"});
 const descriptionInput=value=>h("textarea",{className:"form-control",maxLength:2000,rows:3,value:value||""});
-/** A new project; `then` — what to do with it instead of opening its page; `from` — the record of a card it is made for (op=record). */
+/**
+ * A new project; `then` — what to do with it instead of opening its page; `from` — the record of a card it is made for (op=record):
+ * one it will be linked to, or its site (`from.site`), which has one project only.
+ */
 function createProject(then,from){
  const key=crypto.randomUUID().replaceAll("-",""),name=nameInput(from?.name),description=descriptionInput();
  const has=!from?null:from.projects.length?"У этой записи уже есть "+(from.projects.length>1?"проекты":"проект")+": "+from.projects.map(p=>"«"+p.name+"»").join(", ")+". Создать ещё один?"
@@ -843,7 +846,8 @@ function createProject(then,from){
  const box=dialog("Новый проект",form([
   has && h("p",{className:"sx-ai-form-hint",textContent:has}),
   field("Название",name,from && "Название видят все участники проекта."),field("Описание",description,"Коротко о работе: помощник учитывает его во всех чатах проекта."),
-  from && h("div",{className:"sx-ai-field"},h("span",{textContent:"Связи"}),chips(from.links)),
+  from?.site && h("div",{className:"sx-ai-field"},h("span",{textContent:"Сайт"}),h("b",{textContent:from.record.name}),note("Помощник будет читать его страницы и готовить изменения. Записывает он только после подтверждения.")),
+  from?.links.length>0 && h("div",{className:"sx-ai-field"},h("span",{textContent:"Связи"}),chips(from.links)),
  ].filter(Boolean),"Создать",async()=>{
   // The key makes a repeated press the same project; for a card it is the record and the last project it had.
   const {project}=await (from?projectsPost("createFor",{record:from.ref,after:from.after,name:name.value,description:description.value})
@@ -853,6 +857,28 @@ function createProject(then,from){
   refreshSidebar();
  },button("Отмена",()=>box.close())));
  name.focus();if(from)name.select();
+}
+/** The site of a card goes to a project the employee has already: only those without a site are offered. */
+function attachDialog(ref){
+ return action(async()=>{
+  if(!current)await open({});
+  const [{projects:free},from]=await Promise.all([projects("free"),projects("record",{record:ref})]);
+  const status=h("p",{className:"sx-ai-form-error"}),list=h("div",{className:"sx-ai-move-list"});status.setAttribute("role","alert");
+  const filter=h("input",{className:"form-control",type:"search",placeholder:"Найти проект","aria-label":"Найти проект"});
+  const go=async p=>{
+   for(const b of list.querySelectorAll("button"))b.disabled=true;status.textContent="";
+   try{await projectsPost("target",{id:p.id,record:ref});box.close();await openProject(p.id);}
+   catch(e){status.textContent=e.message;for(const b of list.querySelectorAll("button"))b.disabled=false;}
+  };
+  const draw=()=>{
+   const q=filter.value.trim().toLowerCase(),found=free.filter(p=>p.name.toLowerCase().includes(q));
+   list.replaceChildren(...found.map(p=>h("button",{type:"button",className:"sx-ai-choice",onclick:()=>go(p)},fmSvg(fmIcons.dir),h("span",{textContent:p.name}))));
+   if(!found.length)list.append(note(free.length?"Такого проекта нет.":"У вас нет проектов без сайта. Создайте для сайта новый проект."));
+  };
+  const box=dialog("К какому проекту подключить сайт?",note("Сайт «"+from.record.name+"» станет сайтом проекта: помощник сможет читать его и готовить изменения. С сайтом работают только участники, у которых есть право на него в CRM."),filter,list,status);
+  filter.oninput=draw;filter.hidden=free.length<8;draw();
+  (filter.hidden?list.querySelector("button"):filter)?.focus();
+ });
 }
 /** Marks of links under a project's description and over a chat; a closed one says only that. */
 function chips(links,more){
@@ -1005,7 +1031,8 @@ function drawProject(){
   {key:"members",label:"Участники",fill:projectMembers});
  // Links to records of the CRM: only for those who may use some of them (the service gives no kinds and no links to the rest).
  if((p.linkKinds.length || p.links.length) && p.state!=="deleted")items.push({key:"links",label:"Связи",fill:projectLinks});
- if(p.canManage && p.state!=="deleted")items.push({key:"settings",label:"Настройки",fill:projectSettings});
+ // The site of a project is a matter of every member with the right to the site, the rest of the settings — of who manages it.
+ if(p.state!=="deleted" && (p.canManage || (p.canEdit && (p.targetKinds.length || p.target?.canRemove))))items.push({key:"settings",label:"Настройки",fill:p.canManage?projectSettings:projectSite});
  el("pageBody").replaceChildren(...tabs("Разделы проекта",items,page.tab,key=>{own.tab=key;}).nodes);
 }
 function projectChats(box){
@@ -1141,6 +1168,43 @@ function projectLinks(box){
  box.append(h("div",{className:"sx-ai-form"},h("strong",{textContent:"Добавить связь"}),h("div",{className:"sx-ai-link-find"},kind,search),found));
  find();
 }
+/** «Сайт проекта» in the settings: attach one of the sites open to the employee, or take the site away. */
+function projectSite(box){
+ const p=page.project,part=h("section",{className:"sx-ai-form"});
+ const change=async record=>{const {target}=await projectsPost("target",{id:p.id,record});projectChanged({id:p.id,target});draw();};
+ const draw=()=>{
+  const status=h("p",{className:"sx-ai-form-error"});status.setAttribute("role","alert");
+  part.replaceChildren(h("strong",{textContent:"Сайт проекта"}));
+  if(p.target){
+   part.append(siteLine(p.target),note("Помощник читает страницы сайта и готовит изменения, записывает их только после подтверждения."));
+   if(p.target.canRemove && p.state==="active")part.append(h("div",{className:"sx-ai-actions"},button("Снять сайт…",()=>{
+    const box=dialog("Снять сайт с проекта?",form([h("p",{textContent:"Помощник больше не сможет работать с сайтом"+(p.target.name?" «"+p.target.name+"»":"")+" в этом проекте, а ждущие подтверждения действия на нём не выполнятся."}),
+     h("p",{textContent:"Сам сайт, проект, чаты и файлы останутся. Сайт можно подключить снова или к другому проекту."})],"Снять сайт",async()=>{await change(null);box.close();say("Сайт снят с проекта.");},button("Отмена",()=>box.close())));
+    box.querySelector("form").submitButton.focus();
+   })));
+   return;
+  }
+  if(p.state!=="active" || !p.targetKinds.length){part.append(note("Сайта у проекта нет."));return;}
+  const search=h("input",{className:"form-control",type:"search",placeholder:"Адрес или номер сайта","aria-label":"Какой сайт подключить"}),found=h("div",{className:"sx-ai-move-list"});
+  let version=0,timer;
+  const find=async()=>{
+   const mine=++version;
+   try{
+    const {sites}=await projects("sites",{q:search.value.trim()});
+    if(mine!==version)return;
+    found.replaceChildren(...sites.map(s=>h("button",{type:"button",className:"sx-ai-choice",onclick:async()=>{
+     status.textContent="";for(const b of found.children)b.disabled=true;
+     try{await change(s.record);say("Сайт «"+s.name+"» подключён к проекту.");}catch(e){status.textContent=e.message;find();}
+    }},fmSvg(fmIcons.plus),h("span",{textContent:s.name}),h("span",{className:"sx-ai-note",textContent:s.title+" №"+s.id}))));
+    if(!sites.length)found.append(note(search.value.trim()?"Среди доступных вам сайтов без проекта такого нет.":"Доступных вам сайтов без проекта нет."));
+   }catch(e){if(mine===version)found.replaceChildren(note(e.message));}
+  };
+  search.oninput=()=>{clearTimeout(timer);timer=setTimeout(find,250);};
+  part.append(note("Подключите быстрый сайт, и помощник сможет читать его страницы и готовить изменения. С сайтом работают только участники, у которых есть право на него в CRM."),search,found,status);
+  find();
+ };
+ draw();box.append(part);
+}
 function projectSettings(box){
  const p=page.project,active=p.state==="active";
  const name=nameInput(p.name),description=descriptionInput(p.description);
@@ -1168,7 +1232,9 @@ function projectSettings(box){
   payer.disabled=!payers.length || (was!==null && !payers.some(a=>a.id===was) && !p.isAdmin);
   payerField.hidden=false;
  }).catch(()=>{});
- box.append(settings,
+ box.append(settings);
+ if(p.target || p.targetKinds.length)projectSite(box);
+ box.append(
   h("section",{className:"sx-ai-form"},h("strong",{textContent:active?"Архив":"Проект в архиве"}),
    note(active?"Проект уйдёт из списка. Участники смогут его читать, но не менять. Вернуть проект можно в любой момент.":"Проект открыт только для чтения."),
    h("div",{className:"sx-ai-actions"},active?button("Убрать в архив",()=>archiveProject(p.id)):button("Вернуть из архива",()=>unarchiveProject(p.id)))),
@@ -1946,10 +2012,10 @@ document.addEventListener("click",event=>{
  if(!panel.open){document.documentElement.classList.add("sx-ai-open");panel.showModal();panel.getBoundingClientRect();panel.classList.add("is-shown");panel.querySelector("[data-sx-rte-editor]")?.focus({preventScroll:true});
   // How many files the project has, for the side panel row; the window itself reads them when opened.
   if(fm.scope==="project" && projectId()!==null && (!fm.box || fm.box.hidden))fmLoad();}
- const {sxAiProject:project,sxAiCreate:create,sxAiChat:chat}=trigger.dataset;
- if(project || create || chat){
+ const {sxAiProject:project,sxAiCreate:create,sxAiChat:chat,sxAiNew:fresh,sxAiAttach:attach}=trigger.dataset;
+ if(project || create || chat || fresh || attach){
   // After a refusal the window is not empty either.
-  (project?openProject(Number(project)):fromCard(create||chat,create?"create":"chat")).then(()=>{
+  (project?openProject(Number(project)):fresh?newChat(Number(fresh)):attach?attachDialog(attach):fromCard(create||chat,create?"create":"chat")).then(()=>{
    if(!current){const text=el("status").textContent;open({}).then(()=>{if(text)el("status").textContent=text;}).catch(()=>{});}
   });
   return;

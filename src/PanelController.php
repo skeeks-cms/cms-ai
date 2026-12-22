@@ -173,6 +173,8 @@ final class PanelController extends Controller
      *   GET  projects?op=payers                  services that can pay for a project
      *   GET  projects?op=records&kind=&q=        records of a kind to link (ProjectLinks: the rights of the CRM)
      *   GET  projects?op=record&record=          a card's record: its projects, the name and the links of a new one
+     *   GET  projects?op=sites&q=                sites without a project one may attach (ProjectTargets: the rights of their kind)
+     *   GET  projects?op=free                    own projects without a site
      *   GET  projects?op=card&record=            the rows of the card's block, drawn anew
      *   POST projects?op=create                  {name, description, key, target?: "quick_site:5" — the site it manages}
      *   POST projects?op=update                  {id, name?, description?, runMinutes?, account?, owner?}
@@ -206,11 +208,17 @@ final class PanelController extends Controller
                         return ['records' => ProjectLinks::search((string)$request->get('kind'), (string)$request->get('q', ''))];
                     case 'target':
                         return ['target' => ProjectTargets::get($id)];
+                    case 'sites':
+                        return ['sites' => ProjectTargets::search((string)$request->get('q', ''))];
+                    case 'free':
+                        return ['projects' => ProjectTargets::freeProjects()];
                     case 'record':
-                        return ProjectLinks::prepare((string)$request->get('record'));
+                        $record = (string)$request->get('record');
+                        return ProjectTargets::knows($record) ? ProjectTargets::prepare($record) : ProjectLinks::prepare($record);
                     case 'card':
-                        ProjectLinks::resolve([(string)$request->get('record')]);
-                        return ['html' => CardBlock::rows((string)$request->get('record'))];
+                        $record = (string)$request->get('record');
+                        ProjectTargets::knows($record) ? ProjectTargets::resolve($record) : ProjectLinks::resolve([$record]);
+                        return ['html' => CardBlock::rows($record)];
                 }
                 throw new HttpException(405);
             }
@@ -244,7 +252,9 @@ final class PanelController extends Controller
                     }
                     return ['target' => ProjectTargets::set($id, is_string($data['record'] ?? null) ? $data['record'] : '')];
                 case 'createFor':
-                    return ['project' => ProjectLinks::create(is_string($data['record'] ?? null) ? $data['record'] : '', array_intersect_key($data, ['name' => 1, 'description' => 1, 'after' => 1]))];
+                    $record = is_string($data['record'] ?? null) ? $data['record'] : '';
+                    return ['project' => ProjectTargets::knows($record) ? ProjectTargets::create($record, $data)
+                        : ProjectLinks::create($record, array_intersect_key($data, ['name' => 1, 'description' => 1, 'after' => 1]))];
             }
             throw new HttpException(405);
         });
@@ -351,7 +361,7 @@ final class PanelController extends Controller
     private function settings(array $data): array
     {
         $project = ProjectKnowledge::settings(($data['project'] ?? '') === '' ? null : (int)$data['project'], $data);
-        $shared = \skeeks\cms\ai\service\ProjectRulesStore::shared();
+        $shared = \skeeks\cms\ai\service\ProjectRulesStore::shared($project['project'] !== null ? (ProjectTargets::row((int)$project['project'])['kind'] ?? null) : null);
         return $project + ['globalRules' => $shared['rules'], 'globalSkills' => $shared['skills']];
     }
 
