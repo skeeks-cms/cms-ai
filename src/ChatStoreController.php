@@ -3,6 +3,7 @@
 namespace skeeks\cms\ai;
 
 use skeeks\cms\ai\service\AiAccess;
+use skeeks\cms\ai\service\Projects;
 use skeeks\cms\ai\service\RunBridge;
 use skeeks\cms\mcp\controllers\BearerAuthenticatedController;
 use Yii;
@@ -46,7 +47,7 @@ final class ChatStoreController extends BearerAuthenticatedController
         $op = $data['op'];
         if ($op === 'draftStep') { return DraftJob::step($data,$token); }
         if (in_array($op, ['settings','saveSettings'], true)) {
-            return ProjectKnowledge::settings($scope['site_id'], $data);
+            return ProjectKnowledge::settings(isset($data['project']) ? (int)$data['project'] : null, $data);
         }
         $where = $scope + ['id' => (int)$data['id']];
         return $db->transaction(function () use ($db,$data,$op,$where,$chats,$token) {
@@ -58,6 +59,8 @@ final class ChatStoreController extends BearerAuthenticatedController
             if (!$chat) {
                 throw new NotFoundHttpException();
             }
+            // Nothing of the chat goes to the executor once its owner has left the chat's project.
+            Projects::ofChat($chat);
             if ($executor) {
                 return RunBridge::handle($op,$chat,$data);
             }

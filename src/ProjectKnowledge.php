@@ -1,28 +1,13 @@
 <?php
 namespace skeeks\cms\ai;
 
-use skeeks\cms\ai\service\ProjectRulesStore;
-use skeeks\cms\rbac\CmsManager;
-use Yii;
-use yii\web\ForbiddenHttpException;
+use skeeks\cms\ai\service\Projects;
 
-/** Rules and skills of the site's project: the administrator right here, storage in the central service (ProjectRulesStore). */
+/** Rules and skills of a project; the rights and the storage are the central service's (Projects). */
 final class ProjectKnowledge
 {
-    public static function settings(int $site, array $data): array
+    public static function settings(?int $project, array $data): array
     {
-        $canEdit = Yii::$app->user->can(CmsManager::PERMISSION_ROLE_ADMIN_ACCESS);
-        if (($data['op'] ?? '') === 'saveSettings') {
-            if (!$canEdit) {
-                throw new ForbiddenHttpException();
-            }
-            $user = Yii::$app->user->isGuest ? null : (int)Yii::$app->user->id;
-            // The time limit of a run is a project setting of its own: it is saved even when the rules have not changed.
-            if (array_key_exists('runMinutes', $data)) {
-                ProjectRulesStore::saveRunMinutes($site, $data['runMinutes']);
-            }
-            return ['canEdit' => true] + ProjectRulesStore::save($site, $user, (int)($data['revision'] ?? 0), $data['instructions'] ?? null, $data['skills'] ?? null);
-        }
-        return ['canEdit' => $canEdit] + ProjectRulesStore::get($site);
+        return ($data['op'] ?? '') === 'saveSettings' ? Projects::saveSettings($project, $data) : Projects::settings($project);
     }
 }

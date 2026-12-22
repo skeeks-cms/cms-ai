@@ -67,6 +67,7 @@ final class DraftJob
         return $db->transaction(function () use ($db,$chatId,$scope,$pages,$args,$key,$request,$bridge,$site) {
             $chat = $db->createCommand('SELECT * FROM {{%cms_ai_chat}} WHERE id=:id FOR UPDATE',[':id'=>$chatId])->queryOne();
             if (!$chat || array_diff_assoc($scope,$chat)) { throw new ForbiddenHttpException(); }
+            \skeeks\cms\ai\service\Projects::ofChat($chat);
             $where = ['chat_id'=>$chatId,'request_key'=>$key];
             $row = (new Query())->from(self::TABLE)->where($where)->one();
             if ($row) { return ['run_id'=>(int)$row['run_id']]; }
@@ -115,7 +116,10 @@ final class DraftJob
                     $file = self::attachment($row['chat_id'],$payload['attachment_id'])->select(['a.name','a.store_key'])->one();
                     if (!$file || $file['store_key'] === null) { throw new BadRequestHttpException('Вложение удалено.'); }
                     // The bytes live in the executor's store (step З1в-7: no attachment bytes in the database).
-                    $bytes = \skeeks\cms\ai\service\Workspace::stored((int)$site->id, (string)$file['store_key']);
+                    // The key belongs to the chat's project now (a chat may have been moved since the job began).
+                    $chat = (new Query())->from('{{%cms_ai_chat}}')->where(['id'=>$row['chat_id']])->one();
+                    \skeeks\cms\ai\service\Projects::ofChat($chat);
+                    $bytes = \skeeks\cms\ai\service\Workspace::stored((int)$chat['ai_project_id'], (string)$file['store_key']);
                     $saved = $api->executeTool('cms_storage_file_upload',['cluster_id'=>Yii::$app->params['aiJobStorageCluster'] ?? null,'filename'=>$file['name'],'base64'=>base64_encode($bytes),'cms_site_id'=>(int)$site->id],$token);
                     $result = ['id'=>$saved['id'],'name'=>$file['name'],'url'=>$saved['url']];
                 } else {

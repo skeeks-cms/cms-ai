@@ -41,7 +41,7 @@ const fmIcons={dir:"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2
 const fmDay=t=>t?new Date(t*1000).toLocaleDateString("ru-RU",{day:"numeric",month:"long",year:"numeric"}).replace(/\s*г\.$/,""):"";
 /** «Files of this chat were removed with the project's files…» — the same words as the service's refusal. */
 const removedText=r=>"Файлы этого чата удалены вместе с файлами проекта"+(r?.at?" "+fmDay(r.at):"")+". Переписка сохранена как история работ, новые поручения в этом чате не выполняются — начните новый чат."
- +(r?.until?" Администратор может вернуть файлы из корзины до "+fmDay(r.until)+".":"");
+ +(r?.until?" Автор проекта или администратор может вернуть файлы из корзины до "+fmDay(r.until)+".":"");
 const fmKind=p=>/\.(png|jpe?g|webp|gif|svg)$/i.test(p)?"image":/\.(html?|css|js|json|md|txt|xml|svg|php)$/i.test(p)?"code":"file";
 const fmText=p=>/\.(html?|css|js|mjs|json|md|txt|xml|svg|csv|yml|yaml|php|py|sh|sql|ini|conf)$/i.test(p);
 const fmImage={png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp",gif:"image/gif"};
@@ -57,6 +57,10 @@ const filesUrl=(op,params={})=>{
  return url;
 };
 const fmChat=()=>fm.scope==="project"?null:chatId;
+// The project of the open chat: its files and memory. A chat without a project has none; before a chat is loaded the service
+// takes the former project of the site (undefined — not sent).
+const projectId=()=>current?current.project?.id??null:undefined;
+const fmProject=()=>fm.scope==="project"?projectId():null;
 async function fmFetch(url,options){
  const r=await fetch(url,options);
  const d=await r.json().catch(()=>({}));
@@ -81,7 +85,7 @@ async function fmLoad(){
  try{
   if(scope==="changes"){fm.diff=chatId?await fmFetch(filesUrl("diff",{chat:chatId})):null;fm.removed=fm.diff?.workspace?.removed||null;}
   else{
-   const d=await fmFetch(filesUrl("list",{chat:scope==="draft"?chatId:null}));
+   const d=scope==="project" && projectId()===null?{files:[]}:await fmFetch(filesUrl("list",{chat:scope==="draft"?chatId:null,project:fmProject()}));
    if(scope!==fm.scope)return;
    fm.items=d.files||[];fm.draft=d.draft!==false;fm.offline=!!d.offline;fm.removed=scope==="draft"?d.workspace?.removed||null:null;
    if(scope==="project"){fm.canWrite=!!d.canWrite;fm.canAdmin=!!d.canAdmin;fm.usage=d.usage||null;rowValue("folder",String(fm.items.length||""));}
@@ -99,14 +103,14 @@ async function fmUpload(files){
  for(const file of files){
   const path=fmJoin(fm.cwd,file.name),current=fm.items.find(i=>i.path===path);
   const form=new FormData();form.append("file",file);form.append("path",path);form.append("expect",current?.sha||"none");
-  if(fmChat())form.append("chat",fmChat());
+  if(fmChat())form.append("chat",fmChat());else if(projectId())form.append("project",projectId());
   try{fmStatus("Загружаю "+file.name+"…");await fmFetch(filesUrl("upload"),{method:"POST",headers:{"X-CSRF-Token":yii.getCsrfToken()},body:form});ok++;}
   catch(e){fmStatus(file.name+": "+e.message,true);await fmLoad();return;}
  }
  fmStatus(ok===1?"Файл загружен.":"Загружено файлов: "+ok+".");await fmLoad();
 }
 async function fmDelete(path){
- try{fmStatus("Удаляю…");await fmPost("delete",{path,chat:fmChat()});fm.file=null;fmStatus("Удалено.");await fmLoad();}
+ try{fmStatus("Удаляю…");await fmPost("delete",{path,chat:fmChat(),project:fmProject()});fm.file=null;fmStatus("Удалено.");await fmLoad();}
  catch(e){fmStatus(e.message,true);}
 }
 function fmRowMenu(item,row){
@@ -115,8 +119,8 @@ function fmRowMenu(item,row){
  const fill=(...items)=>{menu.replaceChildren(...items);menu.querySelector("button")?.focus();};
  const main=()=>fill(
   ...(item.dir?[menuItem("Открыть",()=>{closeMenu();fm.cwd=item.path;fm.file=null;fmRender();}),
-   menuItem("Скачать архивом",()=>{closeMenu();location.href=filesUrl("archive",{path:item.path,chat:fmChat()});})]
-   :[menuItem("Открыть",()=>{closeMenu();fmOpen(item);}),menuItem("Скачать",()=>{closeMenu();location.href=filesUrl("read",{path:item.path,chat:fmChat()});})]),
+   menuItem("Скачать архивом",()=>{closeMenu();location.href=filesUrl("archive",{path:item.path,chat:fmChat(),project:fmProject()});})]
+   :[menuItem("Открыть",()=>{closeMenu();fmOpen(item);}),menuItem("Скачать",()=>{closeMenu();location.href=filesUrl("read",{path:item.path,chat:fmChat(),project:fmProject()});})]),
   ...(fmEditable()?[menuItem("Удалить",confirm,true)]:[]));
  const confirm=()=>{
   const text=document.createElement("p");text.textContent=item.dir?"Удалить папку «"+fmName(item.path)+"» со всем содержимым?":"Удалить файл «"+fmName(item.path)+"»?";
@@ -194,14 +198,14 @@ async function fmOpen(item){
  fm.file=item;fmRender();
  const view=fm.box.querySelector(".sx-ai-fm-main");
  try{
-  const r=await fetch(filesUrl("read",{path:item.path,chat:fmChat()}));
+  const r=await fetch(filesUrl("read",{path:item.path,chat:fmChat(),project:fmProject()}));
   if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.error||"Не удалось открыть файл.");}
   const sha=r.headers.get("X-Skeeks-AI-Sha")||item.sha;
   const buffer=await r.arrayBuffer();
   if(fm.file!==item)return;
   const body=document.createElement("div");body.className="sx-ai-fm-preview";
   const actions=document.createElement("div");actions.className="sx-ai-fm-actions";
-  actions.append(fmBtn("К папке","up",()=>{fm.file=null;fmRender();}),fmBtn("Скачать","",()=>{location.href=filesUrl("read",{path:item.path,chat:fmChat()});}));
+  actions.append(fmBtn("К папке","up",()=>{fm.file=null;fmRender();}),fmBtn("Скачать","",()=>{location.href=filesUrl("read",{path:item.path,chat:fmChat(),project:fmProject()});}));
   const ext=item.path.split(".").pop().toLowerCase();
   if(fmImage[ext]){
    const img=document.createElement("img");img.alt=fmName(item.path);img.src=URL.createObjectURL(new Blob([buffer],{type:fmImage[ext]}));body.append(img);
@@ -226,7 +230,7 @@ function fmEdit(item,text){
  const actions=document.createElement("div");actions.className="sx-ai-fm-actions";
  actions.append(fmBtn("Сохранить","",async()=>{
   const form=new FormData();form.append("file",new Blob([field.value],{type:"text/plain"}),fmName(item.path));form.append("path",item.path);form.append("expect",item.sha||"");
-  if(fmChat())form.append("chat",fmChat());
+  if(fmChat())form.append("chat",fmChat());else if(projectId())form.append("project",projectId());
   try{fmStatus("Сохраняю…");await fmFetch(filesUrl("upload"),{method:"POST",headers:{"X-CSRF-Token":yii.getCsrfToken()},body:form});fmStatus("Сохранено.");
    await fmLoad();const fresh=fm.items.find(i=>i.path===item.path);if(fresh)fmOpen(fresh);}
   catch(e){fmStatus(e.message,true);}
@@ -261,7 +265,7 @@ function fmChanges(){
  wrap.append(actions);
  const facts=[pending.length?"Изменено в черновике: "+pending.length:"В черновике нет своих изменений",d.projectChanged?"в проекте с тех пор изменений: "+d.projectChanged:"",
   d.diverged.length?"расхождений: "+d.diverged.length:""].filter(Boolean).join(" · ");
- wrap.append(Object.assign(document.createElement("p"),{className:"sx-ai-note",textContent:facts+(canTransfer||!pending.length?"":". Переносить в проект может сотрудник с правом записи в файлы сайта.")}));
+ wrap.append(Object.assign(document.createElement("p"),{className:"sx-ai-note",textContent:facts+(canTransfer||!pending.length?"":". Чат не в проекте или проект в архиве: переносить файлы некуда.")}));
  if(fm.refreshing)wrap.append(fmResolve(fm.refreshing,true));
  if(fm.divergence)wrap.append(fmResolve(fm.divergence,false));
  for(const f of d.files){
@@ -367,7 +371,7 @@ function fmRender(){
 }
 // The project's trash (administrator): deleted files of the project wait here for their term and can come back.
 async function fmTrashLoad(){
- try{fm.trash=await fmFetch(filesUrl("trash"));}catch(e){fm.trash={items:[],error:e.message};}
+ try{fm.trash=await fmFetch(filesUrl("trash",{project:projectId()}));}catch(e){fm.trash={items:[],error:e.message};}
  if(fm.box && !fm.box.hidden && fm.trashView)fmRender();
 }
 function fmTrashShow(on){
@@ -419,7 +423,7 @@ function fmRemoveForm(){
  wrap.onsubmit=async e=>{
   e.preventDefault();if(go.disabled)return;go.disabled=true;fmStatus("Переношу файлы проекта в корзину…");
   try{
-   const r=await fmPost("removeProject",{confirm:input.value});
+   const r=await fmPost("removeProject",{confirm:input.value,project:projectId()});
    fm.confirming=false;fm.items=[];fm.usage=null;
    fmStatus("Файлы проекта перенесены в корзину. Вернуть их можно до "+fmDay(r.trash?.until)+".");
    await refreshChat();fm.trash=null;fmRender();await fmTrashLoad();
@@ -442,7 +446,7 @@ function fmBuild(){
  }
  head.append(Object.assign(document.createElement("strong"),{textContent:"Файлы проекта"}),tabs,Object.assign(document.createElement("span"),{className:"sx-ai-fm-space"}));
  head.append(fmBtn("Корзина","trash",()=>fmTrashShow(!fm.trashView),"sx-ai-fm-trash"),fmBtn("Загрузить","up",()=>input.click(),"sx-ai-fm-upload"),input,
-  fmBtn("Скачать архивом","zip",()=>{location.href=filesUrl("archive",{path:fm.cwd,chat:fmChat()});},"sx-ai-fm-zip"),fmBtn("Закрыть","close",fmClose));
+  fmBtn("Скачать архивом","zip",()=>{location.href=filesUrl("archive",{path:fm.cwd,chat:fmChat(),project:fmProject()});},"sx-ai-fm-zip"),fmBtn("Закрыть","close",fmClose));
  const body=document.createElement("div");body.className="sx-ai-fm-body";
  body.append(Object.assign(document.createElement("nav"),{className:"sx-ai-fm-tree",ariaLabel:"Папки"}),Object.assign(document.createElement("div"),{className:"sx-ai-fm-main"}));
  const drop=Object.assign(document.createElement("div"),{className:"sx-ai-fm-drop",textContent:"Отпустите, чтобы загрузить в папку"});
@@ -557,7 +561,7 @@ function drawSidebar({chats,projects},query){
  el("listStatus").textContent=chats.length?"":query?"Совпадений нет":"Чатов пока нет";
  const current=chats.find(c=>Number(c.id)===chatId);
  el("groupLabel").hidden=!current || !projects.length;
- el("groupNote").textContent=!chatId?"Проект выбирается после первого сообщения.":!projects.length?"Нет доступных проектов CRM.":"";
+ el("groupNote").textContent=!chatId?"Проект выбирается после первого сообщения.":!projects.length?"Проектов пока нет.":"";
  el("group").replaceChildren(new Option("Без проекта",""),...projects.map(p=>new Option(p.name,p.id)));
  el("group").value=current?.project_id || "";
  rowValue("sideProject",current?(projects.find(p=>Number(p.id)===Number(current.project_id))?.name||"Без проекта"):"");
@@ -588,7 +592,7 @@ function openMenu(id,owner){
   ...(sidebarProjects.length?[menuItem("Перенести в проект",moveTo)]:[]),
   menuItem("Удалить",confirmDelete,true));
  const moveTo=()=>{
-  const select=document.createElement("select");select.className="form-control";select.setAttribute("aria-label","Проект CRM");
+  const select=document.createElement("select");select.className="form-control";select.setAttribute("aria-label","Проект");
   select.append(new Option("Без проекта",""),...sidebarProjects.map(p=>new Option(p.name,p.id)));
   select.value=info.project||"";
   select.onchange=()=>{closeMenu();changeSidebar({id,project:Number(select.value)||null});};
@@ -636,8 +640,14 @@ async function refreshSidebar(change){
  try{
    const options=change?{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":yii.getCsrfToken()},body:JSON.stringify(change)}:{};
    const r=await fetch("/ai-panel/sidebar?q="+encodeURIComponent(query),options);
-   if(!r.ok)throw Error("Не удалось обновить список чатов.");
+   if(!r.ok){
+    // Why the service refused (a busy chat, an archived project) stays under the composer: the list is redrawn at once.
+    const refusal=change?(await r.json().catch(()=>({}))).error:null;
+    if(refusal)el("status").textContent=refusal;
+    throw Error("Не удалось обновить список чатов.");
+   }
    const data=await r.json();
+   if(data.moved?.message)el("status").textContent=data.moved.message;
    if(version===sidebarVersion)drawSidebar(data,query);
    // While any chat works, refresh the list so background chats show their state.
    clearTimeout(sidebarTimer);
@@ -647,7 +657,10 @@ async function refreshSidebar(change){
 async function changeSidebar(change){
  if(updatingSidebar)return;
  updatingSidebar=true;
- try{await refreshSidebar(change);}finally{updatingSidebar=false;await refreshSidebar();}
+ try{await refreshSidebar(change);}finally{
+  updatingSidebar=false;await refreshSidebar();
+  if(change.project!==undefined && change.id===chatId){const text=el("status").textContent;await refreshChat();if(text)el("status").textContent=text;}
+ }
 }
 el("search").oninput=()=>{
  ++sidebarVersion;clearTimeout(searchTimer);searchTimer=setTimeout(()=>refreshSidebar(),170);
@@ -876,7 +889,10 @@ function renderUnits(){
 }
 const engineNames={"codex":"Codex","claude-vclaude":"Claude · VClaude","claude-personal":"Claude","opencode":"OpenCode"};
 function render(data){
+ const former=projectId();
  current=data;
+ // Files and memory of the side panel belong to the chat's project: another project — another list.
+ if(former!==projectId()){el("project").open=false;if(fm.scope==="project"){fm.items=[];fm.file=null;fm.cwd="";fm.trashView=false;fmLoad();}}
  const picker=el("engine");
  const engines=data.engines || ["codex"];
  const previous=picker.value;
@@ -1012,7 +1028,7 @@ async function sendMessage(message,uploads){
  const clientKey=crypto.randomUUID().replaceAll("-","");
  await action(async()=>{
   try{
-   const result=await call("message",{chatId,engine:el("engine").value,model:el("model").value,effort:el("effort").value,company:context||null,clientKey,message,uploads});
+   const result=await call("message",{chatId,engine:el("engine").value,model:el("model").value,effort:el("effort").value,company:context||null,clientKey,message,uploads,project:chatId?undefined:projectId()});
    editor.replaceChildren();el("message").value="";panel.querySelector("[data-sx-attach-list]").replaceChildren();
    await open({chat:result.chatId});
   }catch(e){bubble.remove();throw e;}
@@ -1233,23 +1249,30 @@ async function refreshUsage(){
  }catch(e){if(forChat===chatId)body.replaceChildren(Object.assign(document.createElement("p"),{className:"sx-ai-note",textContent:e.message}));}
 }
 usageBox.ontoggle=()=>{if(usageBox.open)refreshUsage();};
-let revision;
+let revision,settingsProject=null;
 el("project").ontoggle=async()=>{
  if(!el("project").open)return;
+ el("settingsStatus").textContent="";
+ if(projectId()===null){
+  // A chat without a project has no memory of its own.
+  settingsProject=null;el("rules").value=el("skills").value="";el("rules").readOnly=el("skills").readOnly=true;
+  el("runMinutes").disabled=true;el("saveRules").hidden=true;el("settingsStatus").textContent="Чат без проекта: память и навыки есть только у проектов.";return;
+ }
  try{
-  const r=await fetch(endpoint("settings"));if(!r.ok)throw Error("Не удалось загрузить настройки.");
+  const r=await fetch(endpoint("settings",projectId()?{project:projectId()}:{}));if(!r.ok)throw Error("Не удалось загрузить настройки.");
   const d=await r.json();revision=d.revision;
   el("rules").value=d.instructions;el("skills").value=d.skills;
   const minutes=String(d.runMinutes||60),select=el("runMinutes");
   if(![...select.options].some(o=>o.value===minutes))select.append(new Option(minutes+" минут",minutes));
-  select.value=minutes;select.disabled=!d.canEdit;
+  select.value=minutes;select.disabled=!d.canManage;
   el("global").textContent=[d.globalRules,...d.globalSkills].join("\n");
+  settingsProject=d.project;
   el("saveRules").hidden=!d.canEdit;el("rules").readOnly=el("skills").readOnly=!d.canEdit;
  }catch(e){el("settingsStatus").textContent=e.message;}
 };
 el("saveRules").onclick=async()=>{
  try{
-  const r=await fetch(endpoint("settings"),{method:"POST",headers:{"content-type":"application/json","X-CSRF-Token":yii.getCsrfToken()},body:JSON.stringify({revision,instructions:el("rules").value,skills:el("skills").value,runMinutes:Number(el("runMinutes").value)})});
+  const r=await fetch(endpoint("settings"),{method:"POST",headers:{"content-type":"application/json","X-CSRF-Token":yii.getCsrfToken()},body:JSON.stringify({project:settingsProject,revision,instructions:el("rules").value,skills:el("skills").value,runMinutes:Number(el("runMinutes").value)})});
   const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка сохранения.");
   revision=d.revision;el("settingsStatus").textContent="Настройки сохранены.";
  }catch(e){el("settingsStatus").textContent=e.message;}
