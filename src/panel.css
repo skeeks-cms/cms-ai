@@ -409,6 +409,10 @@ html.sx-ai-open,html.sx-ai-open body{overflow:hidden!important}
 .sx-ai-link b{font-weight:500}
 a.sx-ai-link:hover{background:var(--sx-color-surface-hover);color:inherit;text-decoration:none}
 .sx-ai-link.is-closed{border-style:dashed;color:var(--sx-color-text-muted,inherit)}
+.sx-ai-site{display:flex;flex-wrap:wrap;align-items:center;gap:.2rem .5rem;margin:.1rem 0 .6rem;overflow-wrap:anywhere}
+.sx-ai-site a{font-weight:500}
+.sx-ai-site-why{flex-basis:100%;color:var(--sx-color-text-muted,inherit);font-size:.92em}
+#sx-ai-scroll .sx-ai-site{margin:.4rem auto 0}
 .sx-ai-link-find{display:flex;flex-wrap:wrap;gap:.5rem}
 .sx-ai-link-find select{flex:0 1 11rem}
 .sx-ai-link-find input{flex:1 1 14rem;min-width:0}

@@ -862,6 +862,15 @@ function chips(links,more){
   links.length>shown.length && h("button",{type:"button",className:"sx-ai-linkbtn",textContent:"Ещё "+(links.length-shown.length),onclick:more}));
 }
 const CHIPS=5;
+/** The site the project manages: its name as a link and how it is; one closed to the employee — only why. */
+function siteLine(target){
+ if(!target)return null;
+ const line=h("p",{className:"sx-ai-site"+(target.closed?" is-closed":"")});
+ if(target.url)line.append(h("a",{href:target.url,target:"_blank",rel:"noopener",title:target.title+" №"+target.record,textContent:target.name||target.url}));
+ if(target.status)line.append(h("span",{className:"sx-ai-fm-badge",textContent:target.status}));
+ if(target.closed)line.append(h("span",{className:"sx-ai-site-why",textContent:target.closed}));
+ return line;
+}
 function fileList(files){return h("ul",{className:"sx-ai-file-list"},...files.map(f=>h("li",{textContent:f})));}
 /** «Перенести в проект…»: the choice, then what became of files with the same names. */
 function moveDialog(chat){
@@ -983,7 +992,7 @@ function drawProjectHead(){
  el("pageHead").replaceChildren(...[
   h("p",{className:"sx-ai-page-kind"},fmSvg(fmIcons.dir),"Проект",PROJECT_STATES[p.state] && h("span",{className:"sx-ai-fm-badge",textContent:PROJECT_STATES[p.state]})),
   title,p.description && h("p",{className:"sx-ai-page-about",textContent:p.description}),
-  p.links.length>0 && chips(p.links,()=>openProject(p.id,"links")),
+  siteLine(p.target),p.links.length>0 && chips(p.links,()=>openProject(p.id,"links")),
  ].filter(Boolean));
 }
 function drawProject(){
@@ -1244,6 +1253,7 @@ function renderProject(){
  // Links of the project and, first, the record of the card the chat was opened from.
  const links=[...(data.record?[{...data.record,own:true}]:[]),...(p?.links||[])];
  el("links").hidden=!links.length;el("links").replaceChildren(...chips(links,p?()=>openProject(p.id,"links"):null).childNodes);
+ el("site").hidden=!p?.target;el("site").replaceChildren(...[siteLine(p?.target)].filter(Boolean));
  el("folder").hidden=el("memory").hidden=!p || p.state==="deleted";
  // Without a project a chat has only files of its own; they appear with its first run.
  el("chatFiles").hidden=!!p || !chat || data.workspace?.changed===null || !data.workspace?.canRead;
@@ -1261,13 +1271,19 @@ el("crumbProject").onclick=()=>openProject(current.project.id);
 el("memory").onclick=()=>openProject(current.project.id,"memory");
 el("chatFiles").onclick=()=>fmShow("draft");
 el("moveChat").onclick=()=>moveDialog({id:chatId,title:current.title,project:null});
+/** A link in an answer is live only on this CRM and on the project's own site, as the service names it: an answer may quote anything. */
+function linkOrigins(){
+  const site=current?.project?.target?.url,list=[location.origin];
+  try{if(site)list.push(new URL(site).origin);}catch{}
+  return list;
+}
 function appendLinks(target,value){
-  let cursor=0;
+  let cursor=0;const origins=linkOrigins();
   for(const match of value.matchAll(/\[([^\]\n]+)\]\(((?:https?:\/\/|\/(?!\/))[^\s"<>)]*)\)|(?<![\w/:])(?:\*\*)?((?:https?:\/\/|\/(?!\/))[\w%~?&=#./-]+)(?:\*\*)?/g)){
     const href=match[2] || match[3];
     let url;
     try{url=new URL(href,location.origin);}catch{continue;}
-    if(url.origin!==location.origin)continue;
+    if(!origins.includes(url.origin))continue;
     target.append(document.createTextNode(value.slice(cursor,match.index)));
     const link=document.createElement("a");
     link.href=url.href;link.textContent=match[1] || href;link.target="_blank";link.rel="noopener";
@@ -1333,16 +1349,23 @@ function doneSteps(texts,stat){
 }
 // The pending action in plain words; technical arguments stay under a toggle.
 const actionVerbs=[[/_create$/,"Создать"],[/_update$/,"Изменить"],[/_send$/,"Отправить"],[/_transfer$/,"Передать"],[/_add$/,"Добавить"],[/_remove$/,"Убрать"],[/_action$/,"Выполнить действие"]];
-const actionNouns=[["cms_ai_site_drafts","черновики страниц сайта"],["cms_ai_task","задачу"],["page_css","оформление страницы"],
+const actionNouns=[["cms_site_phone","телефон сайта"],["cms_site_email","почту сайта"],["cms_site_address","адрес сайта"],["cms_site_social","ссылку на соцсеть сайта"],
+ ["cms_theme","оформление сайта"],["cms_storage_file","файл сайта"],["cms_ai_site_drafts","черновики страниц сайта"],["cms_ai_task","задачу"],["page_css","оформление страницы"],
  ["cms_comm_chat_reply","ответ в чат"],["cms_comm_draft","черновик письма"],["cms_comm_campaign","рассылку"],["cms_content_element","публикацию"],
  ["cms_tree","раздел сайта"],["cms_task","задачу"],["cms_company","компанию"],["cms_lead","сделку"],["cms_deal","услугу"],["cms_project","проект"],["cms_proposal","предложение"]];
 const argLabels={name:"Название",title:"Название",description:"Описание",cms_company_id:"Компания №",company_id:"Компания №",executor_id:"Исполнитель №",
  cms_project_id:"Проект №",cms_deal_id:"Услуга №",service_id:"Услуга №",cms_lead_id:"Сделка №",plan_start_at:"Начало",plan_end_at:"Срок",status:"Статус",
- text:"Текст",subject:"Тема",id:"Запись №",pid:"Родительский раздел №",parent_id:"Родительский раздел №",code:"Адрес",css:"CSS",
+ text:"Текст",subject:"Тема",id:"Запись №",pid:"Родительский раздел №",parent_id:"Родительский раздел №",code:"Адрес",css:"CSS",path:"Файл",tree_id:"Раздел №",value:"Значение",
  description_short:"Краткое описание",description_full:"Полное описание",price:"Цена",active:"Активна"};
 function describePending(p){
+ // A file of the draft for the site: what goes where, in words; the file itself is attached to the answer above.
+ if(p.tool==="site_publish"){
+  const a=p.args,page=a.tree_id||a.parent_id;
+  return {title:page?"Отправить страницу":"Отправить файл",rows:[["Файл",a.path+" · "+fmSize(a.size)],
+   ["Куда",a.tree_id?"Раздел №"+a.tree_id+", его содержимое будет заменено":a.parent_id?"Новый раздел «"+a.name+"» внутри раздела №"+a.parent_id+(a.publish?", сразу опубликован":", черновик"):"Хранилище файлов сайта"]]};
+ }
  const verb=actionVerbs.find(([re])=>re.test(p.tool))?.[1]||"Выполнить";
- const noun=actionNouns.find(([prefix])=>p.tool.startsWith(prefix))?.[1]||"действие в CRM";
+ const noun=actionNouns.find(([prefix])=>p.tool.startsWith(prefix))?.[1]||(p.target?.kind==="site"?"действие":"действие в CRM");
  const rows=[];
  const add=(key,value)=>{
   if(key==="request_key" || value===null || value===undefined || value==="")return;
@@ -1358,7 +1381,9 @@ function renderPending(){
  const box=previewBox;box.hidden=!pending;
  if(!pending)return;
  const {title,rows}=describePending(pending);
- box.querySelector("strong").textContent=title;
+ const site=pending.target?.kind==="site";
+ box.querySelector("strong").textContent=site?"Действие на сайте «"+pending.target.name+"»":"Действие в CRM";
+ rows.unshift(["Что сделать",title]);
  const list=document.createElement("dl");list.className="sx-ai-pending-fields";
  for(const [k,v] of rows){const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=k;dd.textContent=v;list.append(dt,dd);}
  const tech=document.createElement("details"),summary=document.createElement("summary"),pre=document.createElement("pre");

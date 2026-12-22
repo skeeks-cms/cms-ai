@@ -6,6 +6,7 @@ use skeeks\cms\ai\service\AiAccess;
 use skeeks\cms\ai\service\ChatApi;
 use skeeks\cms\ai\service\ChatList;
 use skeeks\cms\ai\service\ProjectLinks;
+use skeeks\cms\ai\service\ProjectTargets;
 use skeeks\cms\ai\service\Projects;
 use skeeks\cms\ai\service\Workspace;
 use skeeks\cms\services\TemporaryUploads;
@@ -173,13 +174,15 @@ final class PanelController extends Controller
      *   GET  projects?op=records&kind=&q=        records of a kind to link (ProjectLinks: the rights of the CRM)
      *   GET  projects?op=record&record=          a card's record: its projects, the name and the links of a new one
      *   GET  projects?op=card&record=            the rows of the card's block, drawn anew
-     *   POST projects?op=create                  {name, description, key}
+     *   POST projects?op=create                  {name, description, key, target?: "quick_site:5" — the site it manages}
      *   POST projects?op=update                  {id, name?, description?, runMinutes?, account?, owner?}
      *   POST projects?op=archive|unarchive|restore {id}
      *   POST projects?op=delete                  {id, confirm: the name typed}
      *   POST projects?op=addMember|removeMember  {id, user}
      *   POST projects?op=link                    {id, record: "cms_deal:15"}
      *   POST projects?op=unlink                  {id, link: the link's own number}
+     *   GET  projects?op=target&id=              the site of the project (ProjectTargets), null — none
+     *   POST projects?op=target                  {id, record: "quick_site:5"}; record null takes the site away
      *   POST projects?op=createFor               {record, after, name, description} «Создать проект» of a card
      */
     public function actionProjects(string $op)
@@ -201,6 +204,8 @@ final class PanelController extends Controller
                         return ['payers' => Projects::payers()];
                     case 'records':
                         return ['records' => ProjectLinks::search((string)$request->get('kind'), (string)$request->get('q', ''))];
+                    case 'target':
+                        return ['target' => ProjectTargets::get($id)];
                     case 'record':
                         return ProjectLinks::prepare((string)$request->get('record'));
                     case 'card':
@@ -213,7 +218,7 @@ final class PanelController extends Controller
             $id = (int)($data['id'] ?? 0);
             switch ($op) {
                 case 'create':
-                    return ['project' => Projects::create(array_intersect_key($data, ['name' => 1, 'description' => 1, 'key' => 1]))];
+                    return ['project' => Projects::create(array_intersect_key($data, ['name' => 1, 'description' => 1, 'key' => 1, 'target' => 1]))];
                 case 'update':
                     return ['project' => Projects::update($id, array_diff_key($data, ['id' => 1]))];
                 case 'archive':
@@ -232,6 +237,12 @@ final class PanelController extends Controller
                     return ['links' => ProjectLinks::add($id, is_string($data['record'] ?? null) ? $data['record'] : '')];
                 case 'unlink':
                     return ['links' => ProjectLinks::remove($id, (int)($data['link'] ?? 0))];
+                case 'target':
+                    if (array_key_exists('record', $data) && $data['record'] === null) {
+                        ProjectTargets::remove($id);
+                        return ['target' => null];
+                    }
+                    return ['target' => ProjectTargets::set($id, is_string($data['record'] ?? null) ? $data['record'] : '')];
                 case 'createFor':
                     return ['project' => ProjectLinks::create(is_string($data['record'] ?? null) ? $data['record'] : '', array_intersect_key($data, ['name' => 1, 'description' => 1, 'after' => 1]))];
             }
