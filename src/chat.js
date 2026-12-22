@@ -57,9 +57,8 @@ const filesUrl=(op,params={})=>{
  return url;
 };
 const fmChat=()=>fm.scope==="project"?null:chatId;
-// The project of the open chat: its files and memory. A chat without a project has none; before a chat is loaded the service
-// takes the former project of the site (undefined — not sent).
-const projectId=()=>current?current.project?.id??null:undefined;
+// The project of the open chat or page: its files and memory. A chat without a project has none.
+const projectId=()=>current?.project?.id??null;
 const fmProject=()=>fm.scope==="project"?projectId():null;
 async function fmFetch(url,options){
  const r=await fetch(url,options);
@@ -132,7 +131,7 @@ function fmCrumbs(){
  const nav=document.createElement("nav");nav.className="sx-ai-fm-crumbs";nav.setAttribute("aria-label","Путь");
  if(fm.scope==="changes"){nav.append(Object.assign(document.createElement("strong"),{textContent:"Изменения черновика против проекта"}));return nav;}
  const parts=fm.cwd?fm.cwd.split("/"):[];
- const go=(path)=>{const b=document.createElement("button");b.type="button";b.textContent=path===""?(fm.scope==="draft"?"Черновик чата":"Проект"):fmName(path);b.onclick=()=>{fm.cwd=path;fm.file=null;fmRender();};return b;};
+ const go=(path)=>{const b=document.createElement("button");b.type="button";b.textContent=path===""?(projectId()===null?"Файлы чата":fm.scope==="draft"?"Черновик чата":"Проект"):fmName(path);b.onclick=()=>{fm.cwd=path;fm.file=null;fmRender();};return b;};
  nav.append(go(""));
  parts.forEach((_,i)=>{nav.append(Object.assign(document.createElement("span"),{textContent:"/"}),go(parts.slice(0,i+1).join("/")));});
  if(fm.file)nav.append(Object.assign(document.createElement("span"),{textContent:"/"}),Object.assign(document.createElement("strong"),{textContent:fmName(fm.file.path)}));
@@ -144,7 +143,7 @@ function fmTree(){
  const folders=[...fmFolders()].sort((a,b)=>a.localeCompare(b,"ru"));
  const item=(path,depth)=>{
   const li=document.createElement("li"),b=document.createElement("button");b.type="button";
-  b.style.paddingInlineStart=(.5+depth*.9)+"rem";b.append(fmSvg(fmIcons.dir),document.createTextNode(path===""?(fm.scope==="draft"?"Черновик":"Проект"):fmName(path)));
+  b.style.paddingInlineStart=(.5+depth*.9)+"rem";b.append(fmSvg(fmIcons.dir),document.createTextNode(path===""?(projectId()===null?"Файлы":fm.scope==="draft"?"Черновик":"Проект"):fmName(path)));
   if(path===fm.cwd)b.setAttribute("aria-current","true");
   b.onclick=()=>{fm.cwd=path;fm.file=null;fmRender();};
   li.append(b);return li;
@@ -348,7 +347,18 @@ async function fmRefresh(){
   await refreshChat();await fmLoad();
  }catch(e){fmStatus(e.message,true);}
 }
+/** The window of files inside a page (the «Файлы» tab of a project), not over the conversation. */
+function fmMount(host){
+ fm.box??=fmBuild();
+ host.append(fm.box);fm.box.classList.add("is-inline","is-open");fm.box.hidden=false;
+ fmScope("project");
+}
 function fmTabs(){
+ // Without a project there is nothing but the chat's own files; on a project's page — nothing but the project's.
+ const alone=projectId()===null,inline=fm.box.classList.contains("is-inline");
+ fm.box.querySelector(".sx-ai-fm-tabs").hidden=alone || inline;
+ fm.box.querySelector(".sx-ai-fm-head strong").textContent=alone?"Файлы чата":"Файлы проекта";
+ fm.box.querySelector(".sx-ai-fm-close").hidden=inline;
  for(const b of fm.box.querySelectorAll("[data-fm-scope]")){
   b.setAttribute("aria-selected",String(b.dataset.fmScope===fm.scope));
   b.disabled=b.dataset.fmScope!=="project" && !chatId;
@@ -446,7 +456,7 @@ function fmBuild(){
  }
  head.append(Object.assign(document.createElement("strong"),{textContent:"Файлы проекта"}),tabs,Object.assign(document.createElement("span"),{className:"sx-ai-fm-space"}));
  head.append(fmBtn("Корзина","trash",()=>fmTrashShow(!fm.trashView),"sx-ai-fm-trash"),fmBtn("Загрузить","up",()=>input.click(),"sx-ai-fm-upload"),input,
-  fmBtn("Скачать архивом","zip",()=>{location.href=filesUrl("archive",{path:fm.cwd,chat:fmChat(),project:fmProject()});},"sx-ai-fm-zip"),fmBtn("Закрыть","close",fmClose));
+  fmBtn("Скачать архивом","zip",()=>{location.href=filesUrl("archive",{path:fm.cwd,chat:fmChat(),project:fmProject()});},"sx-ai-fm-zip"),fmBtn("Закрыть","close",fmClose,"sx-ai-fm-close"));
  const body=document.createElement("div");body.className="sx-ai-fm-body";
  body.append(Object.assign(document.createElement("nav"),{className:"sx-ai-fm-tree",ariaLabel:"Папки"}),Object.assign(document.createElement("div"),{className:"sx-ai-fm-main"}));
  const drop=Object.assign(document.createElement("div"),{className:"sx-ai-fm-drop",textContent:"Отпустите, чтобы загрузить в папку"});
@@ -463,38 +473,39 @@ function fmBuild(){
 }
 function fmScope(scope){
  if(scope!=="project" && !chatId)scope="project";
+ if(projectId()===null)scope="draft";
  if(fm.scope!==scope){fm.scope=scope;fm.cwd="";fm.file=null;fm.items=[];fm.diff=null;fm.select=null;fm.divergence=null;fm.refreshing=null;fm.removed=null;}
  if(scope!=="project")fm.trashView=false;
  fmStatus("");fmRender();fmLoad();
 }
 function fmShow(scope){
- fm.box??=fmBuild();
+ fm.box??=fmBuild();fm.opener=document.activeElement;
  fm.box.hidden=false;
  requestAnimationFrame(()=>fm.box.classList.add("is-open"));
  setTimeout(()=>fm.box.classList.add("is-open"),20);
  folder.setAttribute("aria-expanded","true");
  fmScope(scope||fm.scope);
- fm.box.querySelector(".sx-ai-fm-head button")?.focus({preventScroll:true});
+ // The first button that is shown: with the focus outside, Esc would close the whole window.
+ [...fm.box.querySelectorAll(".sx-ai-fm-head button")].find(b=>b.offsetParent && !b.disabled)?.focus({preventScroll:true});
 }
 function fmClose(){
- if(!fm.box || fm.box.hidden)return;
+ if(!fm.box || fm.box.hidden || fm.box.classList.contains("is-inline"))return;
  closeMenu();
  fm.box.classList.remove("is-open");
  folder.setAttribute("aria-expanded","false");
  setTimeout(()=>{if(!fm.box.classList.contains("is-open"))fm.box.hidden=true;},260);
- folder.focus({preventScroll:true});
+ (fm.opener?.isConnected && fm.opener.offsetParent?fm.opener:folder).focus({preventScroll:true});
 }
-folder.onclick=()=>{if(fm.box && !fm.box.hidden)fmClose();else fmShow();};
+folder.onclick=()=>{if(fm.box && !fm.box.hidden)fmClose();else fmShow("project");};
 // The draft's state under the conversation and the agent's proposal to transfer, with their buttons.
 async function refreshChat(){if(chatId)await open({chat:chatId}).catch(()=>{});}
 function renderWorkspace(data){
  const bar=el("wsbar"),ws=data.workspace||{};
  if(data.chatId && ws.removed){
   // The chat's files went with the project's files to the trash: the history stays, new runs do not start.
-  bar.hidden=false;bar.querySelector(".sx-ai-wsbar-text").textContent=removedText(ws.removed);
-  el("wsTransfer").hidden=true;el("wsFiles").hidden=true;return;
+  // The line that says so takes the place of the field (closure).
+  bar.hidden=true;return;
  }
- el("wsFiles").hidden=false;
  const changed=data.chatId && ws.canRead && ws.changed>0;
  bar.hidden=!changed;
  if(!changed)return;
@@ -516,59 +527,178 @@ function renderProposal(data){
 }
 proposalBox.querySelector("#sx-ai-proposalTransfer").onclick=()=>fmShow("changes");
 proposalBox.querySelector("#sx-ai-proposalDismiss").onclick=()=>action(async()=>{await fmPost("dismiss",{chat:chatId});await open({chat:chatId});});
-let sidebarVersion=0,searchTimer,updatingSidebar=false,sidebarTimer;
-const closedGroups=new Set();
-let sidebarSignature="";
-function drawSidebar({chats,projects},query){
- sidebarProjects=projects;
- const signature=JSON.stringify([chats,projects,chatId,query]);
- if(signature===sidebarSignature)return;
- sidebarSignature=signature;
- closeMenu();
- const names=new Map(projects.map(p=>[String(p.id),p.name]));
- const list=el("chats"),groups=new Map();
- list.replaceChildren();
- function group(key,title){
-   if(groups.has(key))return groups.get(key);
-   const details=document.createElement("details"),summary=document.createElement("summary");
-   details.open=!!query || !closedGroups.has(key);
-   summary.textContent=title;details.append(summary);list.append(details);
-   details.ontoggle=()=>{if(!query && details.isConnected){if(details.open)closedGroups.delete(key);else closedGroups.add(key);}};
-   groups.set(key,details);return details;
+// ---------- small helpers of the lists, pages and dialogs ----------
+/** An element with properties; text goes in as a text node, so names written by people are never read as HTML. */
+function h(tag,props={},...kids){
+ const node=document.createElement(tag);
+ for(const [k,v] of Object.entries(props)){
+  if(v===undefined || v===null)continue;
+  if(k in node)node[k]=v;else node.setAttribute(k,String(v));
  }
- for(const c of [...chats].sort((a,b)=>Number(b.is_pinned)-Number(a.is_pinned))){
-   const pinned=!!Number(c.is_pinned),key=pinned?"pinned":String(c.project_id || "none");
-   const section=group(key,pinned?"Закреплённые":names.get(key)||"Без проекта");
-   const row=document.createElement("div"),button=document.createElement("button"),more=document.createElement("button");
-   row.className="sx-ai-chat-row";row.dataset.row=c.id;
-   button.type="button";button.dataset.chat=c.id;button.title=c.title;
-   const label=document.createElement("span");label.className="sx-ai-chat-title";label.textContent=c.title;button.append(label);
-   let mark=null;
-   if(c.working || c.waiting){
-    // As in the desktop app: the state sits at the right end of the row, "⋯" replaces it on hover.
-    mark=document.createElement("span");
-    mark.className=c.working?"sx-ai-chat-state is-working":"sx-ai-chat-state is-waiting";
-    mark.title=c.working?"Выполняется поручение":"Ждёт подтверждения";mark.setAttribute("role","img");mark.setAttribute("aria-label",mark.title);
-    row.classList.add("has-state");
-   }
-   if(Number(c.id)===chatId)button.setAttribute("aria-current","true");
-   more.type="button";more.className="sx-ai-more";more.dataset.more=c.id;
-   more.setAttribute("aria-haspopup","menu");more.setAttribute("aria-expanded","false");
-   more.setAttribute("aria-label","Действия с чатом «"+c.title+"»");more.textContent="⋯";
-   row.append(button,...(mark?[mark]:[]),more);section.append(row);
-   chatInfo.set(Number(c.id),{title:c.title,pinned,project:c.project_id?Number(c.project_id):null,draft:Number(c.draft)||0,removed:!!c.removed});
- }
- el("listStatus").textContent=chats.length?"":query?"Совпадений нет":"Чатов пока нет";
- const current=chats.find(c=>Number(c.id)===chatId);
- el("groupLabel").hidden=!current || !projects.length;
- el("groupNote").textContent=!chatId?"Проект выбирается после первого сообщения.":!projects.length?"Проектов пока нет.":"";
- el("group").replaceChildren(new Option("Без проекта",""),...projects.map(p=>new Option(p.name,p.id)));
- el("group").value=current?.project_id || "";
- rowValue("sideProject",current?(projects.find(p=>Number(p.id)===Number(current.project_id))?.name||"Без проекта"):"");
+ node.append(...kids.filter(k=>k!==null && k!==undefined && k!==false));
+ return node;
 }
-// Menu of a chat row: pin, rename, move to a CRM project, delete with an in-panel confirmation.
-let menu=null,sidebarProjects=[];
+const note=(text,cls="")=>h("p",{className:"sx-ai-note "+cls,textContent:text});
+/** Unread answers of the server never leave the person without words. */
+async function ask(path,params={},body){
+ const url=new URL("/ai-panel/"+path,location.origin);
+ for(const [k,v] of Object.entries(params))if(v!==null && v!==undefined && v!=="")url.searchParams.set(k,v);
+ const r=await fetch(url,body?{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":yii.getCsrfToken()},body:JSON.stringify(body)}:{});
+ const data=await r.json().catch(()=>({}));
+ if(!r.ok)throw Error(data.error||data.message||"Не удалось выполнить действие.");
+ return data;
+}
+const projects=(op,params)=>ask("projects",{op,...params});
+const projectsPost=(op,body)=>ask("projects",{op},body);
+/** After a redraw the keyboard stays where it was: the same node, or the new one with the same data-key. */
+function keepFocus(){
+ const node=document.activeElement,key=node?.dataset?.key;
+ if(!node || !panel.contains(node))return ()=>{};
+ return ()=>{
+  if(document.activeElement===node && node.isConnected)return;
+  if(document.activeElement && document.activeElement!==document.body && document.activeElement!==panel && document.activeElement!==node)return;
+  const target=node.isConnected && !node.disabled && node.offsetParent?node:key?[...panel.querySelectorAll("[data-key]")].find(n=>n.dataset.key===key):null;
+  target?.focus({preventScroll:true});
+ };
+}
+// Folded sections and projects, remembered per browser.
+const folds=(()=>{try{return JSON.parse(localStorage.getItem("sx-ai-folds"))||{};}catch{return {};}})();
+const isOpen=(key,fallback)=>key in folds?!!folds[key]:fallback;
+function setOpen(key,open){folds[key]=open?1:0;try{localStorage.setItem("sx-ai-folds",JSON.stringify(folds));}catch{}}
+
+// ---------- the column on the left ----------
+let sidebarVersion=0,searchTimer,updatingSidebar=false,sidebarTimer,noticeTimer;
+let sidebarSignature="",recentLimit=30;
+let sidebar={pinned:[],projects:[],recent:[],recentMore:false,closed:{archived:0,deleted:0}};
+const SHOWN_PROJECTS=10;
 const chatInfo=new Map();
+function say(text){
+ clearTimeout(noticeTimer);const line=el("listStatus");line.textContent=text;line.dataset.notice="1";
+ noticeTimer=setTimeout(()=>{delete line.dataset.notice;line.textContent="";},8000);
+}
+function listStatus(text){const line=el("listStatus");if(line.dataset.notice && !text)return;delete line.dataset.notice;line.textContent=text;}
+const lockIcon="M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z";
+/** A row of a chat, the same in the column and on a project's page. `where` — a line under the title, `date` — on the right. */
+function chatRow(c,{where="",date=false,scope="side"}={}){
+ chatInfo.set(c.id,c);
+ const row=h("div",{className:"sx-ai-chat-row"});row.dataset.row=c.id;
+ const button=h("button",{type:"button",title:c.title},h("span",{className:"sx-ai-chat-title",textContent:c.title}),where && h("span",{className:"sx-ai-chat-where",textContent:where}));
+ button.dataset.chat=c.id;button.dataset.key=scope+":chat:"+c.id;
+ if(c.id===chatId && !page)button.setAttribute("aria-current","true");
+ button.onclick=()=>{if(c.id===chatId && !page)showChats(false);else action(async()=>{await open({chat:c.id});showChats(false);});};
+ row.append(button);
+ if(c.closed){
+  const lock=h("span",{className:"sx-ai-chat-lock",title:"Проект этого чата вам больше не доступен",role:"img","aria-label":"Проект этого чата вам больше не доступен"},fmSvg(lockIcon));
+  row.append(lock);
+ }
+ if(date && !c.working && !c.waiting)row.append(h("span",{className:"sx-ai-chat-date",textContent:fmDate(c.updatedAt)}));
+ if(c.working || c.waiting){
+  // As in the desktop app: the state sits at the right end of the row, "⋯" replaces it on hover.
+  const mark=h("span",{className:"sx-ai-chat-state "+(c.working?"is-working":"is-waiting"),title:c.working?"Выполняется поручение":"Ждёт подтверждения"});
+  mark.setAttribute("role","img");mark.setAttribute("aria-label",mark.title);
+  row.classList.add("has-state");row.append(mark);
+ }
+ row.append(moreButton("Действия с чатом «"+c.title+"»",scope+":more:"+c.id,(owner)=>chatMenu(c.id,owner)));
+ return row;
+}
+function moreButton(label,key,open){
+ const more=h("button",{type:"button",className:"sx-ai-more",textContent:"⋯","aria-haspopup":"menu","aria-expanded":"false","aria-label":label,title:"Действия"});
+ more.dataset.key=key;
+ more.onclick=e=>{e.stopPropagation();if(menu?.owner===more)closeMenu();else open(more);};
+ return more;
+}
+/** A section with a fold: the title is the button, `extra` stands next to it. */
+function section(key,title,content,extra){
+ const opened=isOpen(key,true);
+ const body=h("div",{className:"sx-ai-section-body",hidden:!opened,id:"sx-ai-section-"+key});
+ const toggle=h("button",{type:"button",className:"sx-ai-fold","aria-expanded":String(opened),"aria-controls":body.id},h("span",{textContent:title}));
+ toggle.dataset.key="fold:"+key;
+ toggle.onclick=()=>{const open=body.hidden;body.hidden=!open;toggle.setAttribute("aria-expanded",String(open));setOpen(key,open);};
+ body.append(...content);
+ return h("section",{className:"sx-ai-section","aria-label":title},h("div",{className:"sx-ai-section-head"},toggle,extra),body);
+}
+const plusButton=(label,key,fn)=>{const b=h("button",{type:"button",className:"sx-ai-more sx-ai-plus",title:label,"aria-label":label},fmSvg(fmIcons.plus));b.dataset.key=key;b.onclick=e=>{e.stopPropagation();fn();};return b;};
+const textButton=(label,key,fn)=>{const b=h("button",{type:"button",className:"sx-ai-textrow",textContent:label});b.dataset.key=key;b.onclick=fn;return b;};
+const currentProject=()=>page?.project?.id ?? (page?null:current?.project?.id ?? null);
+function projectRow(p){
+ const key="p"+p.id,opened=isOpen(key,currentProject()===p.id);
+ const chats=h("div",{className:"sx-ai-project-chats",hidden:!opened,id:"sx-ai-project-"+p.id});
+ const fold=h("button",{type:"button",className:"sx-ai-caret","aria-expanded":String(opened),"aria-controls":chats.id,"aria-label":"Чаты проекта «"+p.name+"»",title:"Показать или скрыть чаты"});
+ fold.dataset.key="fold:"+key;
+ fold.onclick=()=>{const open=chats.hidden;chats.hidden=!open;fold.setAttribute("aria-expanded",String(open));setOpen(key,open);};
+ const name=h("button",{type:"button",className:"sx-ai-project-name",title:p.name},fmSvg(fmIcons.dir),h("span",{className:"sx-ai-chat-title",textContent:p.name}));
+ name.dataset.key="project:"+p.id;
+ if(page?.project?.id===p.id)name.setAttribute("aria-current","page");
+ name.onclick=()=>openProject(p.id);
+ const row=h("div",{className:"sx-ai-chat-row sx-ai-project-row"},fold,name,
+  plusButton("Новый чат в проекте «"+p.name+"»","new:"+p.id,()=>newChat(p.id)),
+  moreButton("Действия с проектом «"+p.name+"»","project-more:"+p.id,owner=>projectMenu(p,owner)));
+ row.dataset.projectRow=p.id;
+ chats.append(...p.chats.map(c=>chatRow(c)));
+ if(p.more)chats.append(textButton("Показать все ("+p.total+")","all:"+p.id,()=>openProject(p.id)));
+ else if(!p.chats.length)chats.append(note(p.total?"Все чаты закреплены.":"Ваших чатов здесь пока нет.","sx-ai-list-note"));
+ return h("div",{className:"sx-ai-project"},row,chats);
+}
+function drawSidebar(data,query){
+ const signature=JSON.stringify([data,chatId,query,page?.kind,page?.project?.id,currentProject()]);
+ if(signature===sidebarSignature)return;
+ // A name being typed, a menu being read: the list waits and is drawn with the next refresh.
+ if(el("chats").querySelector(".sx-ai-rename"))return;
+ sidebarSignature=signature;
+ const back=keepFocus();
+ closeMenu();
+ const list=el("chats");
+ if(query){
+  const place=c=>c.closed?"Проект закрыт для вас":c.project?c.project.name+(c.project.state==="archived"?" · в архиве":c.project.state==="deleted"?" · в корзине":""):"";
+  list.replaceChildren(...[
+   data.projects.length && section("found-projects","Проекты",data.projects.map(p=>{
+    const b=h("button",{type:"button",className:"sx-ai-project-name",title:p.name},fmSvg(fmIcons.dir),h("span",{className:"sx-ai-chat-title",textContent:p.name}),
+     p.state!=="active" && h("span",{className:"sx-ai-chat-where",textContent:p.state==="archived"?"в архиве":"в корзине"}));
+    b.dataset.key="found:"+p.id;b.onclick=()=>openProject(p.id);
+    return h("div",{className:"sx-ai-chat-row sx-ai-project-row"},b);
+   })),
+   data.chats.length && section("found-chats","Чаты",data.chats.map(c=>chatRow(c,{where:place(c)}))),
+   data.more && note("Показаны не все совпадения — уточните запрос.","sx-ai-list-note"),
+  ].filter(Boolean));
+  listStatus(data.projects.length || data.chats.length?"":"Совпадений нет");
+  back();return;
+ }
+ sidebar=data;
+ const all=isOpen("allProjects",false),mine=currentProject();
+ const shown=all?data.projects:data.projects.filter((p,i)=>i<SHOWN_PROJECTS || p.id===mine),hidden=data.projects.length-shown.length;
+ const closed=data.closed.archived+data.closed.deleted;
+ list.replaceChildren(...[
+  data.pinned.length && section("pinned","Закреплённые",data.pinned.map(c=>chatRow(c))),
+  section("projects","Проекты",[
+   ...shown.map(projectRow),
+   !data.projects.length && note("Проект объединяет чаты, файлы и память одной работы.","sx-ai-list-note"),
+   hidden>0 && textButton("Ещё проектов: "+hidden,"allProjects",()=>{setOpen("allProjects",true);redrawSidebar();}),
+   all && data.projects.length>SHOWN_PROJECTS && textButton("Свернуть список","lessProjects",()=>{setOpen("allProjects",false);redrawSidebar();}),
+   closed>0 && textButton("Архив и корзина ("+closed+")","closedProjects",()=>openClosed(data.closed.archived?"archived":"deleted")),
+  ].filter(Boolean),plusButton("Новый проект","new-project",()=>createProject())),
+  section("recent","Недавние",[
+   ...data.recent.map(c=>chatRow(c)),
+   !data.recent.length && note("Здесь будут чаты без проекта.","sx-ai-list-note"),
+   data.recentMore && textButton("Показать ещё","recentMore",()=>{recentLimit+=50;refreshSidebar();}),
+  ].filter(Boolean)),
+ ].filter(Boolean));
+ listStatus("");
+ fillProjects();
+ back();
+}
+const redrawSidebar=()=>{sidebarSignature="";drawSidebar(sidebar,"");};
+/** The project of a chat not started yet: next to the model. */
+function fillProjects(){
+ const options=sidebar.projects.filter(p=>p.canEdit),mine=current?.project;
+ if(mine && !options.some(p=>p.id===mine.id))options.unshift(mine);
+ const picker=el("newProject");
+ picker.replaceChildren(new Option("Без проекта",""),...options.map(p=>new Option(p.name,p.id)));
+ picker.value=mine?.id??"";
+ el("newProjectLabel").hidden=!!chatId || !!page || !options.length;
+}
+el("newProject").onchange=()=>{const id=Number(el("newProject").value)||null;newChat(id).finally(()=>{fillProjects();el("newProject").focus({preventScroll:true});});};
+// Menus of rows: one at a time, inside the row, with confirmations in place.
+let menu=null;
 function closeMenu(){
  if(!menu)return;
  menu.owner?.setAttribute("aria-expanded","false");
@@ -580,92 +710,490 @@ function menuItem(label,fn,danger){
  b.onclick=e=>{e.stopPropagation();fn();};
  return b;
 }
-function openMenu(id,owner){
+/** Opens an empty menu in the row; returns the function that fills it. */
+function popMenu(owner,row){
  closeMenu();
- const info=chatInfo.get(id);if(!info)return;
- menu=document.createElement("div");menu.className="sx-ai-menu";menu.setAttribute("role","menu");menu.owner=owner;
+ menu=h("div",{className:"sx-ai-menu"});menu.setAttribute("role","menu");menu.owner=owner;
  owner.setAttribute("aria-expanded","true");
- const fill=(...items)=>{menu.replaceChildren(...items);menu.querySelector("button,select")?.focus();};
- const main=()=>fill(
+ row.append(menu);
+ const own=menu;
+ return (...items)=>{own.replaceChildren(...items);own.querySelector("button")?.focus({preventScroll:true});own.scrollIntoView({block:"nearest"});};
+}
+panel.addEventListener("keydown",e=>{
+ if(!menu || !["ArrowDown","ArrowUp"].includes(e.key) || !menu.contains(document.activeElement))return;
+ e.preventDefault();
+ const items=[...menu.querySelectorAll("button")],at=items.indexOf(document.activeElement);
+ items[(at+(e.key==="ArrowDown"?1:items.length-1))%items.length]?.focus();
+});
+function chatMenu(id,owner){
+ const info=chatInfo.get(id);if(!info)return;
+ const row=owner.closest(".sx-ai-chat-row"),fill=popMenu(owner,row);
+ const main=()=>fill(...[
   menuItem(info.pinned?"Открепить":"Закрепить",()=>{closeMenu();changeSidebar({id,pin:!info.pinned});}),
-  menuItem("Переименовать",()=>{closeMenu();startRename(id);}),
-  ...(sidebarProjects.length?[menuItem("Перенести в проект",moveTo)]:[]),
-  menuItem("Удалить",confirmDelete,true));
- const moveTo=()=>{
-  const select=document.createElement("select");select.className="form-control";select.setAttribute("aria-label","Проект");
-  select.append(new Option("Без проекта",""),...sidebarProjects.map(p=>new Option(p.name,p.id)));
-  select.value=info.project||"";
-  select.onchange=()=>{closeMenu();changeSidebar({id,project:Number(select.value)||null});};
-  select.onclick=e=>e.stopPropagation();
-  fill(select,menuItem("Назад",main));
- };
+  menuItem("Переименовать",()=>{closeMenu();renameChat(id,row);}),
+  !info.closed && !info.removed && info.project?.state!=="deleted" && menuItem("Перенести в проект…",()=>{closeMenu();moveDialog(info);}),
+  menuItem("Удалить",confirmDelete,true)].filter(Boolean));
  const confirmDelete=()=>{
-  const text=document.createElement("p");text.textContent="Удалить чат и всю переписку навсегда? Вернуть его будет нельзя."
+  const text=h("p",{textContent:"Удалить чат и всю переписку навсегда? Вернуть его будет нельзя."
    +(info.draft>0?" В черновике чата "+(info.draft===1?"1 файл не перенесён":info.draft+" файлов не перенесены")+" в проект — они тоже будут удалены.":"")
-   +(info.draft>0||info.removed?"":" Черновик чата и его вложения тоже удаляются.");
-  const status=document.createElement("p");status.className="sx-ai-menu-error";
+   +(info.draft>0||info.removed?"":" Черновик чата и его вложения тоже удаляются.")});
+  const status=h("p",{className:"sx-ai-menu-error"});
   fill(text,menuItem("Удалить навсегда",async()=>{
    try{
     await call("delete",{chatId:id});
     closeMenu();
-    if(id===chatId)el("newChat").click();
-    sidebarSignature="";await refreshSidebar();
+    if(id===chatId)await newChat(current?.project?.id??null);
+    await listsChanged();
    }catch(e){status.textContent=e.message;menu?.append(status);}
   },true),menuItem("Отмена",main));
  };
- owner.closest(".sx-ai-chat-row").append(menu);
  main();
 }
-function startRename(id){
- const row=el("chats").querySelector('[data-row="'+id+'"]');if(!row)return;
- const info=chatInfo.get(id);
- const input=document.createElement("input");input.className="form-control sx-ai-rename";input.maxLength=120;input.value=info.title;
- input.setAttribute("aria-label","Название чата");
+/** The name is edited in the row itself: Enter or leaving the field saves, Esc leaves it as it was. */
+function renameInRow(row,value,label,save){
+ const input=h("input",{className:"form-control sx-ai-rename",maxLength:120,value,"aria-label":label});
+ const former=[...row.childNodes];
  row.replaceChildren(input);input.focus();input.select();
  let done=false;
- const finish=async save=>{
+ const finish=async apply=>{
   if(done)return;done=true;
-  const title=input.value.trim();
-  if(save && title && title!==info.title){
-   try{await call("rename",{chatId:id,title});if(id===chatId)el("title").textContent=title;}
-   catch(e){el("listStatus").textContent=e.message;}
-  }
-  sidebarSignature="";refreshSidebar();
+  const next=input.value.trim();
+  row.replaceChildren(...former);
+  if(apply && next && next!==value)try{await save(next);}catch(e){say(e.message);}
+  sidebarSignature="";await listsChanged();
  };
  input.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();finish(true);}if(e.key==="Escape"){e.preventDefault();e.stopPropagation();finish(false);}};
  input.onblur=()=>finish(true);
 }
-async function refreshSidebar(change){
+function renameChat(id,row){
+ renameInRow(row,chatInfo.get(id).title,"Название чата",async title=>{await call("rename",{chatId:id,title});if(id===chatId)el("title").textContent=title;});
+}
+function projectMenu(p,owner){
+ const row=owner.closest(".sx-ai-chat-row");
+ popMenu(owner,row)(...[
+  menuItem("Открыть",()=>{closeMenu();openProject(p.id);}),
+  p.canManage && menuItem("Переименовать",()=>{closeMenu();renameInRow(row,p.name,"Название проекта",async name=>{projectChanged((await projectsPost("update",{id:p.id,name})).project);});}),
+  p.canManage && menuItem("В архив",()=>{closeMenu();archiveProject(p.id);}),
+ ].filter(Boolean));
+}
+async function refreshSidebar(){
  const version=++sidebarVersion,query=el("search").value.trim();
  try{
-   const options=change?{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":yii.getCsrfToken()},body:JSON.stringify(change)}:{};
-   const r=await fetch("/ai-panel/sidebar?q="+encodeURIComponent(query),options);
-   if(!r.ok){
-    // Why the service refused (a busy chat, an archived project) stays under the composer: the list is redrawn at once.
-    const refusal=change?(await r.json().catch(()=>({}))).error:null;
-    if(refusal)el("status").textContent=refusal;
-    throw Error("Не удалось обновить список чатов.");
-   }
-   const data=await r.json();
-   if(data.moved?.message)el("status").textContent=data.moved.message;
-   if(version===sidebarVersion)drawSidebar(data,query);
-   // While any chat works, refresh the list so background chats show their state.
-   clearTimeout(sidebarTimer);
-   if(panel.open && data.chats.some(c=>c.working))sidebarTimer=setTimeout(()=>refreshSidebar(),3000);
- }catch(error){if(version===sidebarVersion){sidebarSignature="";el("listStatus").textContent="Не удалось обновить список чатов.";}}
+  const data=await ask("sidebar",query?{q:query}:{recent:recentLimit});
+  if(version!==sidebarVersion)return;
+  drawSidebar(data,query);
+  // While any chat works, refresh the list so background chats show their state.
+  clearTimeout(sidebarTimer);
+  const all=query?data.chats:[...data.pinned,...data.recent,...data.projects.flatMap(p=>p.chats)];
+  if(panel.open && all.some(c=>c.working))sidebarTimer=setTimeout(()=>refreshSidebar(),3000);
+ }catch(error){if(version===sidebarVersion){sidebarSignature="";listStatus("Не удалось обновить список чатов.");}}
 }
+/** Something in the lists has changed: the column and, when a project is open, its chats. */
+async function listsChanged(){await Promise.all([refreshSidebar(),page?.reload?.()]);}
 async function changeSidebar(change){
  if(updatingSidebar)return;
  updatingSidebar=true;
- try{await refreshSidebar(change);}finally{
-  updatingSidebar=false;await refreshSidebar();
-  if(change.project!==undefined && change.id===chatId){const text=el("status").textContent;await refreshChat();if(text)el("status").textContent=text;}
- }
+ try{await ask("sidebar",{},change);}catch(e){say(e.message);}
+ finally{updatingSidebar=false;await listsChanged();}
 }
 el("search").oninput=()=>{
  ++sidebarVersion;clearTimeout(searchTimer);searchTimer=setTimeout(()=>refreshSidebar(),170);
 };
-el("group").onchange=()=>changeSidebar({id:chatId,project:Number(el("group").value)||null});
+
+// ---------- dialogs over the window ----------
+function dialog(title,...content){
+ const back=keepFocus();
+ const box=h("dialog",{className:"sx-ai-dialog","aria-label":title});
+ const close=h("button",{type:"button",className:"sx-ai-iconbtn",title:"Закрыть","aria-label":"Закрыть"},fmSvg(fmIcons.close));
+ close.onclick=()=>box.close();
+ box.append(h("div",{className:"sx-ai-dialog-head"},h("strong",{textContent:title}),close),h("div",{className:"sx-ai-dialog-body"},...content));
+ box.addEventListener("close",()=>{box.remove();setTimeout(back,0);});
+ panel.append(box);box.showModal();
+ return box;
+}
+const button=(label,fn,primary)=>h("button",{type:"button",className:"sx-button sx-button--"+(primary?"primary":"secondary"),textContent:label,onclick:fn});
+/** A form of a dialog or a tab: one request at a time, the refusal under the fields. */
+function form(fields,label,submit,...others){
+ const error=h("p",{className:"sx-ai-form-error"});error.setAttribute("role","alert");
+ const go=h("button",{type:"submit",className:"sx-button sx-button--primary",textContent:label});
+ const node=h("form",{className:"sx-ai-form"},...fields,error,h("div",{className:"sx-ai-actions"},go,...others));
+ node.onsubmit=async e=>{
+  e.preventDefault();if(go.disabled)return;
+  go.disabled=true;error.textContent="";error.classList.remove("is-ok");
+  try{const done=await submit();if(done){error.textContent=done;error.classList.add("is-ok");}}
+  catch(x){error.textContent=x.message;}
+  finally{go.disabled=false;}
+ };
+ node.submitButton=go;
+ return node;
+}
+const field=(label,control,hint)=>h("label",{className:"sx-ai-field"},h("span",{textContent:label}),control,hint && h("span",{className:"sx-ai-note",textContent:hint}));
+const nameInput=value=>h("input",{className:"form-control",type:"text",maxLength:120,required:true,value:value||"",autocomplete:"off"});
+const descriptionInput=value=>h("textarea",{className:"form-control",maxLength:2000,rows:3,value:value||""});
+/** A new project; `then` — what to do with it instead of opening its page. */
+function createProject(then){
+ const key=crypto.randomUUID().replaceAll("-",""),name=nameInput(),description=descriptionInput();
+ const box=dialog("Новый проект",form([
+  field("Название",name),field("Описание",description,"Коротко о работе: помощник учитывает его во всех чатах проекта."),
+ ],"Создать",async()=>{
+  // The key makes a repeated press the same project.
+  const {project}=await projectsPost("create",{name:name.value,description:description.value,key});
+  box.close();setOpen("p"+project.id,true);
+  if(then)await then(project);else await openProject(project.id);
+  refreshSidebar();
+ },button("Отмена",()=>box.close())));
+ name.focus();
+}
+function fileList(files){return h("ul",{className:"sx-ai-file-list"},...files.map(f=>h("li",{textContent:f})));}
+/** «Перенести в проект…»: the choice, then what became of files with the same names. */
+function moveDialog(chat){
+ const from=chat.project?.id??null;
+ const body=h("div",{className:"sx-ai-move"}),status=h("p",{className:"sx-ai-form-error"});status.setAttribute("role","alert");
+ const targets=[...(from?[{id:null,name:"Без проекта"}]:[]),...sidebar.projects.filter(p=>p.canEdit && p.id!==from)];
+ const list=h("div",{className:"sx-ai-move-list"}),filter=h("input",{className:"form-control",type:"search",placeholder:"Найти проект","aria-label":"Найти проект"});
+ let moving=false;
+ const go=async target=>{
+  if(moving)return;moving=true;status.classList.add("is-ok");status.textContent="Переношу чат…";
+  for(const b of list.querySelectorAll("button"))b.disabled=true;
+  try{
+   const {moved}=await ask("sidebar",{},{id:chat.id,project:target.id});
+   if(chat.id===chatId)await refreshChat();
+   await listsChanged();
+   const into=target.id===null?"Чат перенесён: теперь он без проекта.":"Чат перенесён в проект «"+target.name+"».";
+   const aside=Object.entries(moved.aside||{}),report=[];
+   if(moved.state==="moving")report.push(h("p",{textContent:moved.message}));
+   if(moved.replaced?.length)report.push(h("p",{textContent:"В проекте уже есть файлы с такими именами. В черновике чата остались файлы чата, сам проект не изменился:"}),fileList(moved.replaced));
+   if(aside.length)report.push(h("p",{textContent:"На месте этих файлов в проекте лежат папки, поэтому файлы чата отложены рядом:"}),fileList(aside.map(([a,b])=>a+" → "+b)));
+   if(moved.notDeleted?.length)report.push(h("p",{textContent:"В чате эти файлы были удалены, но в проекте они остались:"}),fileList(moved.notDeleted));
+   if(!report.length){box.close();say(into);return;}
+   body.replaceChildren(...(moved.state==="moving"?[]:[h("p",{},h("strong",{textContent:into}))]),...report,h("div",{className:"sx-ai-actions"},
+    chatId===chat.id && !page?null:button("Открыть чат",()=>{box.close();action(async()=>{await open({chat:chat.id});showChats(false);});}),button("Понятно",()=>box.close(),true)));
+   body.querySelector(".sx-ai-actions button:last-child").focus();
+  }catch(e){status.classList.remove("is-ok");status.textContent=e.message;for(const b of list.querySelectorAll("button"))b.disabled=false;}
+  finally{moving=false;}
+ };
+ const draw=()=>{
+  const q=filter.value.trim().toLowerCase(),found=targets.filter(t=>t.name.toLowerCase().includes(q));
+  list.replaceChildren(...found.map(t=>h("button",{type:"button",className:"sx-ai-choice",onclick:()=>go(t)},t.id!==null?fmSvg(fmIcons.dir):fmSvg(fmIcons.undo),h("span",{textContent:t.name}))));
+  if(!found.length)list.append(note(targets.length?"Такого проекта нет.":"У вас пока нет проектов, куда можно перенести чат."));
+ };
+ filter.oninput=draw;filter.hidden=targets.length<8;draw();
+ body.append(note("Вместе с перепиской переносятся файлы чата. Файлы самого проекта не меняются, пока вы не перенесёте в него черновик."),filter,list,status,
+  h("div",{className:"sx-ai-actions"},button("Новый проект…",()=>{box.close();createProject(async p=>{
+   const {moved}=await ask("sidebar",{},{id:chat.id,project:p.id});
+   if(chat.id===chatId)await refreshChat();
+   await listsChanged();say(moved.message||"Чат перенесён в проект «"+p.name+"».");
+  });}),button("Отмена",()=>box.close())));
+ const box=dialog("Куда перенести «"+chat.title+"»",body);
+ (filter.hidden?list.querySelector("button"):filter)?.focus();
+}
+
+// ---------- pages in the place of the conversation: a project, the archive and the trash ----------
+/** null — the conversation; {kind: "project", project, chats, total, more, tab, panels} or {kind: "closed", tab}. */
+let page=null;
+const blankChat=project=>ask("api",{op:"history",new:1,project,company:context});
+/** A chat not started yet: in the project, or without one. */
+function newChat(project=null){
+ return action(async()=>{
+  const data=await blankChat(project);
+  stopPolling();showChats(false);render(data);
+  panel.querySelector("[data-sx-rte-editor]")?.focus();
+ });
+}
+function leavePage(){
+ if(!page)return;
+ page=null;
+ if(fm.box?.classList.contains("is-inline")){fm.box.hidden=true;fm.box.classList.remove("is-inline","is-open");panel.querySelector("main").append(fm.box);}
+ panel.classList.remove("sx-ai-on-page","sx-ai-on-list");
+ el("pageHead").hidden=el("pageBody").hidden=true;el("pageHead").replaceChildren();el("pageBody").replaceChildren();
+}
+function enterPage(next){
+ leavePage();page=next;
+ panel.classList.add("sx-ai-on-page");panel.classList.toggle("sx-ai-on-list",next.kind==="closed");
+ el("pageHead").hidden=el("pageBody").hidden=false;
+ panel.querySelector(".sx-ai-conversation").scrollTop=0;
+ el("newProjectLabel").hidden=true;showChats(false);
+}
+/** Tabs with panels made once and kept while the page is open: what is typed in one is there after a look at another. */
+function tabs(label,items,active,onshow){
+ const head=h("div",{className:"sx-ai-tabs","aria-label":label}),bodies=h("div",{});head.setAttribute("role","tablist");
+ const show=(key,focus)=>{
+  for(const b of head.children){const on=b.dataset.tab===key;b.setAttribute("aria-selected",String(on));b.tabIndex=on?0:-1;if(on && focus)b.focus();}
+  for(const item of items){
+   if(item.key===key && !item.panel){item.panel=h("div",{className:"sx-ai-tabpanel",id:"sx-ai-tab-"+key,"aria-labelledby":"sx-ai-tabhead-"+key});item.panel.setAttribute("role","tabpanel");bodies.append(item.panel);item.fill(item.panel);}
+   if(item.panel)item.panel.hidden=item.key!==key;
+  }
+  onshow?.(key);
+ };
+ for(const item of items){
+  const b=h("button",{type:"button",id:"sx-ai-tabhead-"+item.key,textContent:item.label,"aria-controls":"sx-ai-tab-"+item.key,onclick:()=>show(item.key)});
+  b.dataset.tab=item.key;b.setAttribute("role","tab");head.append(b);
+ }
+ head.onkeydown=e=>{
+  const step={ArrowRight:1,ArrowLeft:-1}[e.key];if(!step)return;
+  e.preventDefault();const keys=items.map(i=>i.key),at=keys.indexOf(document.activeElement.dataset.tab);
+  show(keys[(at+step+keys.length)%keys.length],true);
+ };
+ show(items.some(i=>i.key===active)?active:items[0].key);
+ return {nodes:[head,bodies],show};
+}
+function openProject(id,tab="chats"){
+ return action(async()=>{
+  const [data,blank]=await Promise.all([projects("get",{id}),blankChat(id)]);
+  stopPolling();render(blank,true);
+  enterPage({kind:"project",...data,tab});
+  drawProject();refreshSidebar();
+  el("pageHead").querySelector("h2").focus({preventScroll:true});
+ });
+}
+/** The project after a change made here: its name is on the page, over the chat and in the column. */
+function projectChanged(project){
+ if(current?.project?.id===project.id){current.project={...current.project,...project};renderProject();}
+ if(page?.project?.id===project.id){Object.assign(page.project,project);drawProjectHead();}
+}
+/** The state has changed (archive, trash, back): everything on the page is another. */
+async function projectReopened(id){
+ if(page?.project?.id===id)await openProject(id,page.tab);
+ else{if(chatId && current?.project?.id===id)await refreshChat();await listsChanged();}
+}
+const PROJECT_STATES={archived:"В архиве",deleted:"В корзине"};
+function drawProjectHead(){
+ const p=page.project;
+ const title=h("h2",{textContent:p.name});title.tabIndex=-1;
+ // П3: ссылки на записи CRM (метки связей) встают сюда, под описание.
+ el("pageHead").replaceChildren(...[
+  h("p",{className:"sx-ai-page-kind"},fmSvg(fmIcons.dir),"Проект",PROJECT_STATES[p.state] && h("span",{className:"sx-ai-fm-badge",textContent:PROJECT_STATES[p.state]})),
+  title,p.description && h("p",{className:"sx-ai-page-about",textContent:p.description}),
+ ].filter(Boolean));
+}
+function drawProject(){
+ const p=page.project,own=page;
+ drawProjectHead();
+ const items=[{key:"chats",label:"Чаты",fill:projectChats}];
+ if(p.state!=="deleted")items.push(
+  {key:"files",label:"Файлы",fill:box=>fmMount(box)},
+  {key:"memory",label:"Память и навыки",fill:projectMemory},
+  // П3: вкладка «Связи» (компания, клиент, услуга, сделка) — отдельной строкой здесь, только сотрудникам CRM.
+  {key:"members",label:"Участники",fill:projectMembers});
+ if(p.canManage && p.state!=="deleted")items.push({key:"settings",label:"Настройки",fill:projectSettings});
+ el("pageBody").replaceChildren(...tabs("Разделы проекта",items,page.tab,key=>{own.tab=key;}).nodes);
+}
+function projectChats(box){
+ const own=page,list=h("div",{className:"sx-ai-page-list"});
+ const draw=()=>{
+  const back=keepFocus();
+  list.replaceChildren(...own.chats.map(c=>chatRow(c,{date:true,scope:"page"})));
+  if(own.more)list.append(textButton("Показать ещё","page:more",async()=>{
+   try{const d=await projects("chats",{id:own.project.id,offset:own.chats.length});own.chats.push(...d.chats);own.more=d.more;own.total=d.total;draw();}catch(e){say(e.message);}
+  }));
+  if(!own.chats.length)list.append(note(own.project.state==="active"?"Ваших чатов здесь пока нет. Напишите первое сообщение в поле выше.":"Ваших чатов в этом проекте нет.","sx-ai-list-note"));
+  back();
+ };
+ own.reload=async()=>{
+  const shown=Math.max(own.chats.length,1);let chats=[],d;
+  try{do{d=await projects("chats",{id:own.project.id,offset:chats.length});chats=chats.concat(d.chats);}while(d.more && chats.length<shown);}catch{return;}
+  if(page!==own)return;
+  Object.assign(own,{chats,more:d.more,total:d.total});draw();
+ };
+ box.append(note("Здесь только ваши чаты. Переписку других участников не видит никто, даже администратор."),list);draw();
+}
+// Память проекта: правила и навыки, их правят все участники.
+async function projectMemory(box){
+ const id=page.project.id;
+ box.replaceChildren(note("Загружаю…"));
+ let d;
+ try{d=await ask("api",{op:"settings",project:id});}
+ catch(e){box.replaceChildren(note(e.message),button("Повторить",()=>projectMemory(box)));return;}
+ const rules=h("textarea",{className:"form-control",maxLength:12000,rows:8,value:d.instructions,readOnly:!d.canEdit});
+ const skills=h("textarea",{className:"form-control",maxLength:12000,rows:8,value:d.skills,readOnly:!d.canEdit,placeholder:"## Название навыка\nКогда и как его применять"});
+ let revision=d.revision;
+ const fields=[field("Особенности проекта",rules,"Что помощник должен знать и соблюдать в каждом чате проекта."),field("Навыки проекта",skills,"Каждый навык начинается строкой «## Название», ниже — когда и как его применять.")];
+ const shared=h("details",{},h("summary",{textContent:"Общие правила и навыки SkeekS"}),h("pre",{textContent:[d.globalRules,...d.globalSkills].join("\n")}));
+ box.replaceChildren(d.canEdit?form(fields,"Сохранить",async()=>{
+  revision=(await ask("api",{op:"settings"},{project:id,revision,instructions:rules.value,skills:skills.value})).revision;
+  return "Сохранено.";
+ }):h("div",{className:"sx-ai-form"},...fields),shared);
+}
+function projectMembers(box){
+ const own=page,p=own.project,me=p.members.find(m=>m.me)?.id;
+ const status=h("p",{className:"sx-ai-form-error"});status.setAttribute("role","alert");
+ const change=async(op,body)=>{
+  status.textContent="";
+  try{return await projectsPost(op,{id:p.id,...body});}catch(e){status.textContent=e.message;return null;}
+ };
+ const list=h("div",{className:"sx-ai-page-list"});
+ const draw=()=>{
+  list.replaceChildren(...p.members.map(m=>{
+   const row=h("div",{className:"sx-ai-chat-row sx-ai-member"},h("span",{className:"sx-ai-member-name",textContent:m.name+(m.id===me?" (вы)":"")}),
+    h("span",{className:"sx-ai-note",textContent:[m.role==="owner"?"Автор":"Участник",m.active?"":"нет доступа к SkeekS AI"].filter(Boolean).join(" · ")}));
+   const canRemove=m.role!=="owner" && (p.canManage || m.id===me),canOwn=p.role==="admin"||p.isAdmin;
+   if(p.state==="active" && (canRemove || (canOwn && m.role!=="owner" && m.active)))row.append(moreButton("Действия с участником «"+m.name+"»","member:"+m.id,owner=>{
+    const fill=popMenu(owner,row);
+    const leave=m.id===me && !p.canManage;
+    const main=()=>fill(...[
+     canOwn && m.role!=="owner" && m.active && menuItem("Сделать автором",()=>fill(h("p",{textContent:"Передать проект? "+m.name+" станет автором, прежний автор останется участником."}),
+      menuItem("Передать",async()=>{closeMenu();const d=await change("update",{owner:m.id});if(d)await openProject(p.id,"members");}),menuItem("Отмена",main))),
+     canRemove && menuItem(leave?"Выйти из проекта":"Убрать из проекта",()=>fill(
+      h("p",{textContent:leave?"Выйти из проекта? Ваши чаты останутся, но их файлы и новые поручения будут закрыты.":"Убрать из проекта? Чаты человека останутся у него, но их файлы и новые поручения будут закрыты."}),
+      menuItem(leave?"Выйти":"Убрать",async()=>{
+       closeMenu();const d=await change("removeMember",{user:m.id});if(!d)return;
+       if(leave){await newChat();say("Вы вышли из проекта «"+p.name+"».");refreshSidebar();}
+       else{p.members=d.members;draw();find();}
+      },true),menuItem("Отмена",main)),true),
+    ].filter(Boolean));
+    main();
+   }));
+   return row;
+  }));
+ };
+ draw();
+ box.append(note("Участники видят файлы и память проекта и могут их менять. Чаты у каждого свои."),list,status);
+ let find=()=>{};
+ if(!p.canManage || p.state!=="active")return;
+ const search=h("input",{className:"form-control",type:"search",placeholder:"Имя сотрудника","aria-label":"Кого добавить"}),found=h("div",{className:"sx-ai-move-list"});
+ let version=0,timer;
+ find=async()=>{
+  const mine=++version;
+  try{
+   const {people}=await projects("candidates",{id:p.id,q:search.value.trim()});
+   if(mine!==version)return;
+   found.replaceChildren(...people.map(u=>h("button",{type:"button",className:"sx-ai-choice",onclick:async()=>{
+    const d=await change("addMember",{user:u.id});if(!d)return;
+    p.members=d.members;search.value="";draw();await find();search.focus();
+   }},fmSvg(fmIcons.plus),h("span",{textContent:u.name}))));
+   if(!people.length)found.append(note(search.value.trim()?"Никого не нашли. Добавить можно только сотрудника с доступом к SkeekS AI.":"Все сотрудники с доступом к SkeekS AI уже в проекте."));
+  }catch(e){if(mine===version)found.replaceChildren(note(e.message));}
+ };
+ search.oninput=()=>{clearTimeout(timer);timer=setTimeout(find,200);};
+ box.append(h("div",{className:"sx-ai-form"},h("strong",{textContent:"Добавить участника"}),search,found));
+ find();
+}
+function projectSettings(box){
+ const p=page.project,active=p.state==="active";
+ const name=nameInput(p.name),description=descriptionInput(p.description);
+ const minutes=h("select",{className:"form-control"},...[...new Set([30,60,90,120,p.runMinutes])].sort((a,b)=>a-b).map(m=>new Option(m+" минут",m)));minutes.value=p.runMinutes;
+ const payer=h("select",{className:"form-control",disabled:true}),payerField=field("Кто платит юнитами",payer);payerField.hidden=true;
+ const was=p.account?.id??null;
+ const settings=form([field("Название",name),field("Описание",description,"Помощник учитывает его во всех чатах проекта."),
+  field("Срок поручения",minutes,"Дольше этого времени одно поручение не выполняется."),payerField],"Сохранить",async()=>{
+  // Only what was changed: a field left alone asks for no right.
+  const change={id:p.id};
+  if(name.value.trim()!==p.name)change.name=name.value;
+  if(description.value.trim()!==p.description)change.description=description.value;
+  if(Number(minutes.value)!==p.runMinutes)change.runMinutes=Number(minutes.value);
+  if(!payer.disabled && (Number(payer.value)||null)!==(p.account?.id??null))change.account=Number(payer.value)||null;
+  projectChanged((await projectsPost("update",change)).project);
+  refreshSidebar();
+  return "Сохранено.";
+ });
+ // The services that can pay: only here, only with the account of units switched on.
+ projects("payers").then(({payers})=>{
+  if(!payers.length && !was)return;
+  payer.replaceChildren(new Option("Услуга установки — по умолчанию",""),...payers.map(a=>new Option(a.name,a.id)));
+  if(was && !payers.some(a=>a.id===was))payer.append(new Option(p.account.name||"Другая услуга, вам она не видна",was));
+  payer.value=was??"";
+  payer.disabled=!payers.length || (was!==null && !payers.some(a=>a.id===was) && !p.isAdmin);
+  payerField.hidden=false;
+ }).catch(()=>{});
+ box.append(settings,
+  h("section",{className:"sx-ai-form"},h("strong",{textContent:active?"Архив":"Проект в архиве"}),
+   note(active?"Проект уйдёт из списка. Участники смогут его читать, но не менять. Вернуть проект можно в любой момент.":"Проект открыт только для чтения."),
+   h("div",{className:"sx-ai-actions"},active?button("Убрать в архив",()=>archiveProject(p.id)):button("Вернуть из архива",()=>unarchiveProject(p.id)))),
+  h("section",{className:"sx-ai-form"},h("strong",{textContent:"Удаление"}),
+   note("Проект и его файлы уйдут в корзину на 30 дней, за это время их можно вернуть. Чаты останутся историей работ, их можно найти поиском."),
+   h("div",{className:"sx-ai-actions"},h("button",{type:"button",className:"sx-button sx-button--secondary sx-ai-fm-danger",textContent:"Удалить проект…",onclick:()=>removeProject(p)}))));
+}
+const projectName=id=>sidebar.projects.find(p=>p.id===id)?.name||(page?.project?.id===id?page.project.name:current?.project?.id===id?current.project.name:"");
+async function archiveProject(id){
+ const name=projectName(id);
+ try{await projectsPost("archive",{id});say("Проект «"+name+"» убран в архив.");await projectReopened(id);}catch(e){say(e.message);}
+}
+async function unarchiveProject(id){
+ try{const {project}=await projectsPost("unarchive",{id});say("Проект «"+project.name+"» снова в работе.");await projectReopened(id);}catch(e){say(e.message);}
+}
+async function restoreProject(id){
+ try{const {project}=await projectsPost("restore",{id});say("Проект «"+project.name+"» возвращён из корзины.");await projectReopened(id);}catch(e){say(e.message);}
+}
+function removeProject(p){
+ const typed=nameInput();
+ const box=dialog("Удалить проект?",form([
+  h("p",{textContent:"Проект «"+p.name+"», его файлы, черновики чатов и вложения уйдут в корзину. Вернуть их можно 30 дней, потом они удаляются окончательно."}),
+  h("p",{textContent:"Переписка сохранится у каждого участника, но новые поручения в этих чатах выполняться не будут."}),
+  field("Чтобы подтвердить, введите название проекта",typed)],"Удалить в корзину",async()=>{
+  await projectsPost("delete",{id:p.id,confirm:typed.value});
+  box.close();say("Проект «"+p.name+"» в корзине.");await openClosed("deleted");
+ },button("Отмена",()=>box.close())));
+ const go=box.querySelector("form").submitButton;go.classList.add("sx-ai-fm-danger");go.disabled=true;
+ typed.oninput=()=>{go.disabled=typed.value.trim().toLowerCase()!==p.name.trim().toLowerCase();};
+ typed.focus();
+}
+/** The archive and the trash of projects: where they are and how they come back. */
+function openClosed(tab){
+ return action(async()=>{
+  const blank=await blankChat(null);
+  stopPolling();render(blank,true);
+  enterPage({kind:"closed",tab});
+  const own=page,title=h("h2",{textContent:"Архив и корзина проектов"});title.tabIndex=-1;
+  el("pageHead").replaceChildren(title);
+  const fill=(state,empty,meta,back)=>async box=>{
+   box.replaceChildren(note("Загружаю…"));
+   try{
+    const d=await projects("list",{state});
+    if(page!==own)return;
+    box.replaceChildren(...(d.projects.length?[h("div",{className:"sx-ai-page-list"},...d.projects.map(p=>{
+     const name=h("button",{type:"button",className:"sx-ai-project-name",title:p.name,onclick:()=>openProject(p.id)},fmSvg(fmIcons.dir),h("span",{className:"sx-ai-chat-title",textContent:p.name}),
+      h("span",{className:"sx-ai-chat-where",textContent:meta(p)}));
+     return h("div",{className:"sx-ai-chat-row sx-ai-project-row"},name,p.canManage && h("button",{type:"button",className:"sx-ai-iconbtn",onclick:async e=>{
+      e.currentTarget.disabled=true;await back(p.id);refill();
+     }},fmSvg(fmIcons.undo),h("span",{textContent:"Вернуть","aria-hidden":"true"}),h("span",{className:"sx-ai-visually-hidden",textContent:"Вернуть проект «"+p.name+"»"})));
+    }))]:[note(empty,"sx-ai-list-note")]));
+   }catch(e){box.replaceChildren(note(e.message));}
+  };
+  const chats=p=>p.chats?" · ваших чатов: "+p.chats:"";
+  const items=[
+   {key:"archived",label:"Архив",fill:fill("archived","В архиве пусто. Убрать проект в архив можно в его меню «⋯» или в настройках.",p=>(p.stateAt?"в архиве с "+fmDay(p.stateAt):"в архиве")+chats(p),unarchiveProject)},
+   {key:"deleted",label:"Корзина",fill:fill("deleted","Корзина пуста. Удалённые проекты лежат здесь 30 дней.",p=>(p.until?"вернуть можно до "+fmDay(p.until):"файлов в проекте не было")+chats(p),restoreProject)},
+  ];
+  const refill=()=>{for(const i of items)if(i.panel)i.fill(i.panel);};
+  el("pageBody").replaceChildren(...tabs("Архив и корзина",items,tab,key=>{own.tab=key;}).nodes);
+  refreshSidebar();title.focus({preventScroll:true});
+ });
+}
+
+// ---------- the project of the open chat ----------
+/** Why nothing can be done in this chat or project now, and what helps; null — it is open. */
+function closure(data){
+ const p=data.project;
+ if(data.projectNotice)return {text:data.projectNotice};
+ if(data.workspace?.removed)return {text:removedText(data.workspace.removed)};
+ if(data.moving)return {text:"Чат переносится "+(data.movingTo?.name?"в проект «"+data.movingTo.name+"»":"из проекта")+", но перенос ещё не закончен. Он завершится сам, как только ответит исполнитель; пока файлы и новые поручения этого чата недоступны.",
+  label:"Повторить перенос",fn:async()=>{const {moved}=await ask("sidebar",{},{id:chatId,project:data.movingTo?.id??null});await open({chat:chatId});if(moved.message)throw Error(moved.message);}};
+ if(p?.state==="archived")return {text:"Проект «"+p.name+"» в архиве: его можно читать, но не менять.",label:p.canManage?"Вернуть из архива":null,fn:()=>projectsPost("unarchive",{id:p.id}).then(()=>true)};
+ if(p?.state==="deleted")return {text:"Проект «"+p.name+"» в корзине"+(p.until?", вернуть его можно до "+fmDay(p.until):"")+". Новые поручения в нём не выполняются.",label:p.canManage?"Вернуть из корзины":null,fn:()=>projectsPost("restore",{id:p.id}).then(()=>true)};
+ return null;
+}
+let shut=null;
+/** What depends on the project of the chat: its name over the conversation, the rows of the side panel, a closed chat. */
+function renderProject(){
+ const data=current,p=data.project,chat=data.chatId;
+ el("crumb").hidden=!p;el("crumbProject").textContent=p?.name||"";
+ el("folder").hidden=el("memory").hidden=!p || p.state==="deleted";
+ // Without a project a chat has only files of its own; they appear with its first run.
+ el("chatFiles").hidden=!!p || !chat || data.workspace?.changed===null || !data.workspace?.canRead;
+ shut=closure(data);
+ el("moveChat").hidden=!!p || !chat || !!shut;
+ el("closed").querySelector(".sx-ai-wsbar-text").textContent=shut?.text||"";
+ el("closedAction").hidden=!shut?.label;el("closedAction").querySelector("span").textContent=shut?.label||"";
+ fillProjects();
+}
+el("closedAction").onclick=()=>{
+ const own=shut,id=current?.project?.id;
+ action(async()=>{if(await own.fn()===true)setTimeout(()=>projectReopened(id),0);});
+};
+el("crumbProject").onclick=()=>openProject(current.project.id);
+el("memory").onclick=()=>openProject(current.project.id,"memory");
+el("chatFiles").onclick=()=>fmShow("draft");
+el("moveChat").onclick=()=>moveDialog({id:chatId,title:current.title,project:null});
 function appendLinks(target,value){
   let cursor=0;
   for(const match of value.matchAll(/\[([^\]\n]+)\]\(((?:https?:\/\/|\/(?!\/))[^\s"<>)]*)\)|(?<![\w/:])(?:\*\*)?((?:https?:\/\/|\/(?!\/))[\w%~?&=#./-]+)(?:\*\*)?/g)){
@@ -777,10 +1305,13 @@ function renderRun(){
  el("job").textContent=pending?"Требуется ваше подтверждение":working?(run.cancelRequested?"Останавливаю…":step||"Работаю…"):"";
  el("job").classList.toggle("sx-ai-working",working);
  el("send").hidden=working;
+ // A closed chat or project: the reason instead of the field; a run going now can still be stopped.
+ el("closed").hidden=!shut;
+ panel.querySelector(".sx-ai-box").hidden=panel.querySelector(".sx-ai-box-meta").hidden=!!shut && !working;
  el("stop").hidden=!working;
  el("stop").disabled=!!run?.cancelRequested;
  const editor=panel.querySelector("[data-sx-rte-editor]");
- if(editor)editor.dataset.placeholder=working?"Следующее сообщение встанет в очередь…":"Напишите сообщение…";
+ if(editor)editor.dataset.placeholder=working?"Следующее сообщение встанет в очередь…":page?.kind==="project"?"Новый чат в этом проекте…":"Напишите сообщение…";
  renderQueue();
 }
 // One queued message, as in the desktop app: it is sent when the current run ends.
@@ -888,11 +1419,12 @@ function renderUnits(){
  }
 }
 const engineNames={"codex":"Codex","claude-vclaude":"Claude · VClaude","claude-personal":"Claude","opencode":"OpenCode"};
-function render(data){
+function render(data,forPage=false){
  const former=projectId();
+ if(!forPage)leavePage();
  current=data;
  // Files and memory of the side panel belong to the chat's project: another project — another list.
- if(former!==projectId()){el("project").open=false;if(fm.scope==="project"){fm.items=[];fm.file=null;fm.cwd="";fm.trashView=false;fmLoad();}}
+ if(former!==projectId() && fm.scope==="project"){fm.items=[];fm.file=null;fm.cwd="";fm.trashView=false;rowValue("folder");if(!forPage && projectId()!==null)fmLoad();}
  const picker=el("engine");
  const engines=data.engines || ["codex"];
  const previous=picker.value;
@@ -915,9 +1447,11 @@ function render(data){
  const otherChat=chatId!==data.chatId;
  chatId=data.chatId;
  // The drawer of files follows the open chat: its draft and changes are another chat's now.
- if(otherChat && fm.box && !fm.box.hidden)fmScope(fm.scope);
+ if(fm.box && !fm.box.hidden && !fm.box.classList.contains("is-inline")){
+  if(forPage || (!chatId && projectId()===null))fmClose();else if(otherChat || former!==projectId())fmScope(fm.scope);
+ }
  el("title").textContent=data.chatId?data.title:"Новый чат";
- refreshSidebar();
+ if(!forPage)refreshSidebar();
  el("messages").replaceChildren();
  for(const entry of data.history){
   const item=document.createElement("article");item.className=entry.role;
@@ -961,6 +1495,7 @@ function render(data){
   else if(entry.role==="user" && data.runStats?.[entry.id]?.units!==undefined)el("messages").append(runCost(data.runStats[entry.id]));
   if(entry.role==="assistant" && newAnswer && Number(entry.id)>seenAnswer)typeIn(item);
  }
+ renderProject();
  renderProposal(data);
  renderWorkspace(data);
  const answers=data.history.filter(e=>e.role==="assistant");
@@ -1008,10 +1543,11 @@ function poll(){
 async function action(fn){
  if(busy)return;
  busy=true;
- for(const b of panel.querySelectorAll("button,select"))b.disabled=true;
+ const back=keepFocus(),off=[...panel.querySelectorAll("button,select")].filter(b=>!b.disabled);
+ for(const b of off)b.disabled=true;
  try{await fn();el("status").textContent="";}
- catch(e){el("status").textContent=e.message;}
- finally{busy=false;for(const b of panel.querySelectorAll("button,select"))b.disabled=false;renderRun();}
+ catch(e){el("status").textContent=e.message;if(page?.kind==="closed")say(e.message);}
+ finally{busy=false;for(const b of off)b.disabled=false;renderRun();back();}
 }
 async function sendMessage(message,uploads){
  const editor=panel.querySelector("[data-sx-rte-editor]");
@@ -1040,21 +1576,7 @@ function showChats(open){
  toggle.setAttribute("aria-expanded",String(open));
 }
 toggle.onclick=()=>showChats(!panel.classList.contains("sx-ai-show-chats"));
-el("newChat").onclick=()=>{
- stopPolling();showChats(false);
- // A new chat keeps the window's common state (rights, limits, project) but nothing of the previous chat: its context, steps.
- render({...current,chatId:null,title:"Новый чат",engine:el("engine").value,history:[],files:[],pending:null,proposal:null,context:null,steps:null,runStats:null,workspace:{...(current?.workspace||{}),changed:null,state:null},run:null,events:[],lastEventId:0,company:context?Number(context):null});
- panel.querySelector("[data-sx-rte-editor]")?.focus();
-};
-el("chats").onclick=e=>{
- const more=e.target.closest("button[data-more]");
- if(more){e.stopPropagation();if(menu && menu.owner===more)closeMenu();else openMenu(Number(more.dataset.more),more);return;}
- if(e.target.closest(".sx-ai-menu,.sx-ai-rename"))return;
- const button=e.target.closest("button[data-chat]");
- if(!button)return;
- if(Number(button.dataset.chat)===chatId)showChats(false);
- else action(async()=>{await open({chat:Number(button.dataset.chat)});showChats(false);});
-};
+el("newChat").onclick=()=>newChat();
 panel.addEventListener("close",()=>{showChats(false);closeMenu();});
 panel.addEventListener("click",e=>{if(menu && !e.target.closest(".sx-ai-menu"))closeMenu();});
 panel.addEventListener("keydown",e=>{if(e.key==="Escape" && menu){e.preventDefault();const owner=menu.owner;closeMenu();owner?.focus();}});
@@ -1249,35 +1771,7 @@ async function refreshUsage(){
  }catch(e){if(forChat===chatId)body.replaceChildren(Object.assign(document.createElement("p"),{className:"sx-ai-note",textContent:e.message}));}
 }
 usageBox.ontoggle=()=>{if(usageBox.open)refreshUsage();};
-let revision,settingsProject=null;
-el("project").ontoggle=async()=>{
- if(!el("project").open)return;
- el("settingsStatus").textContent="";
- if(projectId()===null){
-  // A chat without a project has no memory of its own.
-  settingsProject=null;el("rules").value=el("skills").value="";el("rules").readOnly=el("skills").readOnly=true;
-  el("runMinutes").disabled=true;el("saveRules").hidden=true;el("settingsStatus").textContent="Чат без проекта: память и навыки есть только у проектов.";return;
- }
- try{
-  const r=await fetch(endpoint("settings",projectId()?{project:projectId()}:{}));if(!r.ok)throw Error("Не удалось загрузить настройки.");
-  const d=await r.json();revision=d.revision;
-  el("rules").value=d.instructions;el("skills").value=d.skills;
-  const minutes=String(d.runMinutes||60),select=el("runMinutes");
-  if(![...select.options].some(o=>o.value===minutes))select.append(new Option(minutes+" минут",minutes));
-  select.value=minutes;select.disabled=!d.canManage;
-  el("global").textContent=[d.globalRules,...d.globalSkills].join("\n");
-  settingsProject=d.project;
-  el("saveRules").hidden=!d.canEdit;el("rules").readOnly=el("skills").readOnly=!d.canEdit;
- }catch(e){el("settingsStatus").textContent=e.message;}
-};
-el("saveRules").onclick=async()=>{
- try{
-  const r=await fetch(endpoint("settings"),{method:"POST",headers:{"content-type":"application/json","X-CSRF-Token":yii.getCsrfToken()},body:JSON.stringify({project:settingsProject,revision,instructions:el("rules").value,skills:el("skills").value,runMinutes:Number(el("runMinutes").value)})});
-  const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка сохранения.");
-  revision=d.revision;el("settingsStatus").textContent="Настройки сохранены.";
- }catch(e){el("settingsStatus").textContent=e.message;}
-};
-panel.querySelector("form").onsubmit=async e=>{
+panel.querySelector(".sx-ai-box").onsubmit=async e=>{
  e.preventDefault();
  if (window.sx?.Attachments?.isBusy(e.target)) {el("status").textContent="Дождитесь загрузки файлов.";return;}
  const uploads=Array.from(e.target.querySelectorAll('input[name="uploads[]"]'), input=>input.value);
@@ -1331,7 +1825,7 @@ document.addEventListener("click",event=>{
  const company=trigger.dataset.sxAiCompany || document.querySelector("[data-sx-ai-company]")?.dataset.sxAiCompany || "";
  if(!panel.open){document.documentElement.classList.add("sx-ai-open");panel.showModal();panel.getBoundingClientRect();panel.classList.add("is-shown");panel.querySelector("[data-sx-rte-editor]")?.focus({preventScroll:true});
   // How many files the project has, for the side panel row; the window itself reads them when opened.
-  if(fm.scope==="project" && (!fm.box || fm.box.hidden))fmLoad();}
+  if(fm.scope==="project" && projectId()!==null && (!fm.box || fm.box.hidden))fmLoad();}
  if(company===context && current){
    if(chatId)open({chat:chatId}).catch(e=>el("status").textContent=e.message);
    return;

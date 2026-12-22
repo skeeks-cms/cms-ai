@@ -4,6 +4,7 @@ namespace skeeks\cms\ai;
 
 use skeeks\cms\ai\service\AiAccess;
 use skeeks\cms\ai\service\ChatApi;
+use skeeks\cms\ai\service\ChatList;
 use skeeks\cms\ai\service\Projects;
 use skeeks\cms\ai\service\Workspace;
 use skeeks\cms\services\TemporaryUploads;
@@ -132,57 +133,115 @@ final class PanelController extends Controller
         throw new HttpException(405);
     }
 
-    public function actionSidebar(string $q = '')
+    /**
+     * The list on the left (skeeks/cms-ai-service ChatList).
+     *
+     *   GET  sidebar[?recent=N]   pinned chats, projects with their last chats, N latest chats without a project
+     *   GET  sidebar?q=           the search: {projects, chats, more}
+     *   POST sidebar              {id, pin} or {id, project: number|null} — «Перенести в проект»; answers with {moved?}
+     */
+    public function actionSidebar(string $q = '', int $recent = ChatList::RECENT)
     {
-        Yii::$app->response->format = Response::FORMAT_JSON;
-        $scope = ['owner_id'=>Yii::$app->user->id, 'site_id'=>Yii::$app->skeeks->site->id];
         $request = Yii::$app->request;
-        $moved = null;
-        if ($request->isPost) {
-            $data = json_decode($request->rawBody,true);
-            $where = $scope + ['id'=>(int)($data['id'] ?? 0)];
-            if (!(new \yii\db\Query())->from('{{%cms_ai_chat}}')->where($where)->exists()) {
-                throw new \yii\web\NotFoundHttpException();
+        return $this->json(function () use ($request, $q, $recent) {
+            if ($request->isGet) {
+                return trim($q) !== '' ? ChatList::search($q) : ChatList::sidebar($recent);
             }
-            if (isset($data['pin']) && is_bool($data['pin'])) {
-                Yii::$app->db->createCommand()->update('{{%cms_ai_chat}}',['is_pinned'=>(int)$data['pin']],$where)->execute();
-            } elseif (is_array($data) && array_key_exists('project',$data)) {
-                // To another SkeekS AI project (null — out of projects): the service checks the rights and moves the files.
-                if ($data['project'] !== null && !is_int($data['project'])) { throw new BadRequestHttpException(); }
-                try {
-                    $moved = ChatApi::move($where['id'], $data['project']);
-                } catch (HttpException $e) {
-                    Yii::$app->response->statusCode = $e->statusCode;
-                    return ['error'=>$e->getMessage()];
-                }
-            } else { throw new BadRequestHttpException(); }
-        } elseif (!$request->isGet) { throw new \yii\web\MethodNotAllowedHttpException(); }
+            $data = $this->body();
+            $id = (int)($data['id'] ?? 0);
+            if (is_bool($data['pin'] ?? null)) {
+                ChatApi::pin($id, $data['pin']);
+                return ['ok' => true];
+            }
+            // To another SkeekS AI project (null — out of projects): the service checks the rights and moves the files.
+            if (array_key_exists('project', $data) && ($data['project'] === null || is_int($data['project']))) {
+                return ['moved' => ChatApi::move($id, $data['project'])];
+            }
+            throw new BadRequestHttpException();
+        });
+    }
 
-        // Projects of SkeekS AI open to the employee (the rights are the service's).
-        $projects = array_map(static fn(array $p) => ['id'=>$p['id'],'name'=>$p['name']], Projects::list());
-        $names = array_column($projects,'name','id');
-        $query = (new \yii\db\Query())->from(['c'=>'{{%cms_ai_chat}}'])->where($scope);
-        $q = trim($q);
-        if (mb_strlen($q)>200) { throw new BadRequestHttpException(); }
-        if ($q !== '') {
-            $matches = (new \yii\db\Query())->select('m.id')->from(['m'=>'{{%cms_ai_chat_message}}'])
-                ->where('m.chat_id = c.id')->andWhere(['like','m.text',$q]);
-            $query->andWhere(['or',['like','c.title',$q],['exists',$matches]]);
+    /**
+     * Projects of SkeekS AI (skeeks/cms-ai-service Projects: every method checks the rights itself — nothing is checked here).
+     *
+     *   GET  projects?op=list&state=             archived or deleted projects (active ones come with the sidebar)
+     *   GET  projects?op=get&id=                 the project's page: its data, members and the first own chats
+     *   GET  projects?op=chats&id=&offset=       the next own chats of the project
+     *   GET  projects?op=candidates&id=&q=       whom one can add
+     *   GET  projects?op=payers                  services that can pay for a project
+     *   POST projects?op=create                  {name, description, key}
+     *   POST projects?op=update                  {id, name?, description?, runMinutes?, account?, owner?}
+     *   POST projects?op=archive|unarchive|restore {id}
+     *   POST projects?op=delete                  {id, confirm: the name typed}
+     *   POST projects?op=addMember|removeMember  {id, user}
+     */
+    public function actionProjects(string $op)
+    {
+        $request = Yii::$app->request;
+        return $this->json(function () use ($request, $op) {
+            if ($request->isGet) {
+                $id = (int)$request->get('id');
+                switch ($op) {
+                    case 'list':
+                        return ['projects' => Projects::list((string)$request->get('state', Projects::ACTIVE))];
+                    case 'get':
+                        return ['project' => Projects::get($id)] + ChatList::ofProject($id);
+                    case 'chats':
+                        return ChatList::ofProject($id, (int)$request->get('offset'));
+                    case 'candidates':
+                        return ['people' => Projects::candidates($id, (string)$request->get('q', ''))];
+                    case 'payers':
+                        return ['payers' => Projects::payers()];
+                }
+                throw new HttpException(405);
+            }
+            $data = $this->body();
+            $id = (int)($data['id'] ?? 0);
+            switch ($op) {
+                case 'create':
+                    return ['project' => Projects::create(array_intersect_key($data, ['name' => 1, 'description' => 1, 'key' => 1]))];
+                case 'update':
+                    return ['project' => Projects::update($id, array_diff_key($data, ['id' => 1]))];
+                case 'archive':
+                    return ['project' => Projects::archive($id)];
+                case 'unarchive':
+                    return ['project' => Projects::unarchive($id)];
+                case 'delete':
+                    return ['project' => Projects::delete($id, (string)($data['confirm'] ?? ''))];
+                case 'restore':
+                    return ['project' => Projects::restore($id)];
+                case 'addMember':
+                    return ['members' => Projects::addMember($id, (int)($data['user'] ?? 0))];
+                case 'removeMember':
+                    return ['members' => Projects::removeMember($id, (int)($data['user'] ?? 0))];
+            }
+            throw new HttpException(405);
+        });
+    }
+
+    /** An operation answered in JSON; a refusal of the service — its status with the text for a person. */
+    private function json(callable $operation): array
+    {
+        $response = Yii::$app->response;
+        $response->format = Response::FORMAT_JSON;
+        if (!Yii::$app->request->isGet && !Yii::$app->request->isPost) {
+            throw new HttpException(405);
         }
-        // State for the list: a run in progress or an action waiting for confirmation.
-        $working = (new \yii\db\Query())->from(['r'=>ChatApi::RUN])->where('r.chat_id = c.id')->andWhere(['r.status'=>ChatApi::ACTIVE]);
-        $rows = $query->select(['c.id','c.title','project_id'=>new \yii\db\Expression('COALESCE(c.move_project_id, c.ai_project_id)'),'c.is_pinned','draft'=>'c.workspace_changed','removed'=>new \yii\db\Expression("c.workspace_state = 'removed'"),
-                'working'=>new \yii\db\Expression('EXISTS(' . $working->select('r.id')->createCommand()->rawSql . ')'),
-                'waiting'=>new \yii\db\Expression('c.pending IS NOT NULL')])
-            ->orderBy(['c.updated_at'=>SORT_DESC,'c.id'=>SORT_DESC])->all();
-        foreach ($rows as &$row) {
-            if (!isset($names[$row['project_id']])) { $row['project_id'] = null; }
-            $row['working'] = (bool)$row['working'];
-            $row['waiting'] = (bool)$row['waiting'];
-            $row['draft'] = $row['draft'] === null ? 0 : (int)$row['draft'];
-            $row['removed'] = (bool)$row['removed'];
+        try {
+            return $operation();
+        } catch (HttpException $e) {
+            $response->statusCode = $e->statusCode;
+            return ['error' => $e->getMessage()];
         }
-        return ['chats'=>$rows,'projects'=>$projects] + ($moved ? ['moved'=>$moved] : []);
+    }
+
+    private function body(): array
+    {
+        $data = json_decode(Yii::$app->request->rawBody, true);
+        if (!is_array($data)) {
+            throw new BadRequestHttpException();
+        }
+        return $data;
     }
 
     public function actionApi(string $op)
@@ -219,6 +278,10 @@ final class PanelController extends Controller
         try {
             switch ($op) {
                 case 'history':
+                    if ($request->get('new')) {
+                        // A chat not started yet: in the project it is going to be opened in, or without one.
+                        return ChatApi::blank((int)$request->get('project') ?: null, (int)$request->get('company') ?: null);
+                    }
                     $chat = $request->get('chat');
                     return ChatApi::chat($chat === null || $chat === '' ? null : (int)$chat, (int)$request->get('company') ?: null);
                 case 'usage':

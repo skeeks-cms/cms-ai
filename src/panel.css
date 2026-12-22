@@ -28,13 +28,34 @@
 #sx-ai-listStatus{padding:.5rem .6rem;color:var(--sx-color-text-muted,inherit);font-size:.92em}
 #sx-ai-listStatus:empty{display:none}
 #sx-ai-chats{flex:1;margin-top:.4rem}
-#sx-ai-chats details{margin:.5rem 0 0}
-#sx-ai-chats summary{padding:.3rem .6rem;font-size:.8em;color:var(--sx-color-text-muted,inherit);cursor:pointer;list-style:none}
-#sx-ai-chats summary::-webkit-details-marker{display:none}
+/* Sections of the column: a title that folds, "+" next to it. */
+.sx-ai-section{margin:.6rem 0 0}
+.sx-ai-section-head{display:flex;align-items:center;min-height:2rem}
+.sx-ai-fold{flex:1;min-width:0;display:flex;align-items:center;gap:.35rem;border:0;border-radius:.4rem;background:transparent;color:var(--sx-color-text-muted,inherit);font:inherit;font-size:.86em;text-align:start;padding:.3rem .6rem;cursor:pointer}
+.sx-ai-fold::after,.sx-ai-caret::before{content:"";flex:none;width:.34rem;height:.34rem;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);opacity:.7;transition:transform .15s}
+.sx-ai-fold[aria-expanded=true]::after,.sx-ai-caret[aria-expanded=true]::before{transform:rotate(45deg)}
+.sx-ai-fold:hover{color:var(--sx-color-text,inherit)}
+.sx-ai-caret{flex:none;display:inline-flex;align-items:center;justify-content:center;width:1.5rem;height:2rem;margin-inline-start:.1rem;border:0;border-radius:.4rem;background:transparent;color:inherit;cursor:pointer}
+.sx-ai-project-name{flex:1;min-width:0;display:flex;align-items:center;gap:.5rem;border:0;border-radius:.45rem;background:transparent;color:inherit;font:inherit;text-align:start;padding:.45rem .3rem;cursor:pointer}
+.sx-ai-project-name svg,.sx-ai-choice svg,.sx-ai-page-kind svg,.sx-ai-chat-lock svg,.sx-ai-plus svg,.sx-ai-dialog-head svg,.sx-ai-page-body .sx-ai-iconbtn svg,.sx-ai-crumb svg{width:1.05rem;height:1.05rem;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.sx-ai-project-name[aria-current]{font-weight:600}
+.sx-ai-project-name .sx-ai-chat-title{min-width:0;white-space:nowrap}
+/* "+" and "⋯" of a row take no room until they are shown; the keyboard still reaches them. */
+@media(hover:hover){.sx-ai-chat-row:not(.sx-ai-member):not(:hover):not(:focus-within) .sx-ai-more:not([aria-expanded=true]){width:0;margin:0;padding:0;overflow:hidden}}
+.sx-ai-project-chats{margin-inline-start:1.55rem}
+.sx-ai-textrow{border:0;border-radius:.45rem;background:transparent;color:var(--sx-color-text-muted,inherit);font:inherit;font-size:.92em;text-align:start;padding:.4rem .6rem;cursor:pointer}
+.sx-ai-textrow:hover{background:var(--sx-color-surface);color:var(--sx-color-text,inherit)}
+.sx-ai-section-body>.sx-ai-textrow,.sx-ai-project-chats>.sx-ai-textrow{display:block;width:100%}
+.sx-ai-list-note{padding:.2rem .6rem .4rem}
+.sx-ai-chat-lock{flex:none;color:var(--sx-color-text-muted,inherit);display:inline-flex}
+.sx-ai-chat-where{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.85em;color:var(--sx-color-text-muted,inherit);font-weight:400}
+.sx-ai-project-name .sx-ai-chat-where{margin-inline-start:auto;padding-inline-start:.5rem;flex:none}
+.sx-ai-section-head .sx-ai-plus{opacity:1}
+.sx-ai-plus{display:inline-flex;align-items:center;justify-content:center;margin:0}
 .sx-ai-chat-row{position:relative;display:flex;align-items:center;border-radius:.45rem}
 .sx-ai-chat-row:hover,.sx-ai-chat-row:focus-within{background:var(--sx-color-surface)}
-#sx-ai-chats button[data-chat]{flex:1;min-width:0;border:0;border-radius:.45rem;background:transparent;color:inherit;font:inherit;text-align:start;padding:.45rem .6rem;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#sx-ai-chats button[aria-current]{font-weight:600}
+.sx-ai-chat-row button[data-chat]{flex:1;min-width:0;border:0;border-radius:.45rem;background:transparent;color:inherit;font:inherit;text-align:start;padding:.45rem .6rem;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sx-ai-chat-row button[data-chat][aria-current]{font-weight:600}
 .sx-ai-chat-row:has(button[aria-current]){background:var(--sx-color-surface)}
 /* Room on the right for "⋯" and the scrollbar. */
 #sx-ai-sidebar{padding-inline:.5rem .75rem;scrollbar-gutter:stable}
@@ -313,3 +334,70 @@ html.sx-ai-open,html.sx-ai-open body{overflow:hidden!important}
 .sx-ai-unit-account .sx-ai-fm-usage{margin:.3rem 0}
 .sx-ai-limit-link{margin-inline-start:.4rem}
 .sx-ai-run-cost{margin:.1rem 0 .3rem;font-size:.85em}
+/* A page in the place of the conversation (step П2): a project, the archive and the trash. The whole column scrolls. */
+.sx-ai-panel.sx-ai-on-page main,.sx-ai-panel.sx-ai-on-page.sx-ai-side-open main{grid-template-columns:16.5rem minmax(0,1fr) 0rem}
+.sx-ai-on-page .sx-ai-side{visibility:hidden!important}
+.sx-ai-on-page #sx-ai-toggleSide,.sx-ai-on-page #sx-ai-scroll{display:none}
+.sx-ai-on-page .sx-ai-conversation{display:block;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable both-edges;padding:1.2rem clamp(.8rem,3vw,2.5rem) 2rem}
+.sx-ai-on-page .sx-ai-composer{max-height:none;overflow:visible;padding:.4rem 0;scrollbar-gutter:auto}
+.sx-ai-on-list .sx-ai-composer{display:none}
+.sx-ai-page-head,.sx-ai-page-body{max-width:50rem;margin-inline:auto}
+.sx-ai-page-head h2{margin:.1rem 0 .4rem;font-size:1.5rem;line-height:1.3;overflow-wrap:anywhere;outline:none}
+.sx-ai-page-kind{display:flex;align-items:center;gap:.4rem;margin:0;font-size:.92em;color:var(--sx-color-text-muted,inherit)}
+.sx-ai-page-about{margin:0 0 .6rem;white-space:pre-line;overflow-wrap:anywhere;color:var(--sx-color-text-muted,inherit)}
+.sx-ai-tabs{display:flex;gap:.2rem;margin:.9rem 0 .7rem;overflow-x:auto;border-bottom:1px solid var(--sx-color-border)}
+.sx-ai-tabs button{flex:none;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--sx-color-text-muted,inherit);font:inherit;padding:.5rem .7rem;cursor:pointer;white-space:nowrap}
+.sx-ai-tabs button:hover{color:var(--sx-color-text,inherit)}
+.sx-ai-tabs button[aria-selected="true"]{color:var(--sx-color-text,inherit);font-weight:600;border-bottom-color:var(--sx-color-accent,currentColor)}
+.sx-ai-page-list{margin:.4rem 0}
+.sx-ai-page-list .sx-ai-chat-row{border-bottom:1px solid var(--sx-color-border);border-radius:0;padding-block:.15rem}
+.sx-ai-page-list .sx-ai-chat-row:hover,.sx-ai-page-list .sx-ai-chat-row:focus-within{background:var(--sx-color-surface-hover)}
+.sx-ai-page-list .sx-ai-more:hover{background:var(--sx-color-surface)}
+.sx-ai-chat-date{flex:none;font-size:.88em;color:var(--sx-color-text-muted,inherit);white-space:nowrap}
+.sx-ai-member{gap:.6rem;padding-inline:.6rem;min-height:2.6rem}
+.sx-ai-member-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.sx-ai-member .sx-ai-more{opacity:1}
+/* The window of files inside the page. */
+.sx-ai-fm.is-inline{position:relative;inset:auto;z-index:auto;width:100%;height:min(34rem,70dvh);transform:none;box-shadow:none;transition:none;border:1px solid var(--sx-color-border);border-radius:.6rem;overflow:hidden}
+.sx-ai-fm.is-inline .sx-ai-fm-head strong{display:none}
+/* Forms of dialogs and tabs. */
+.sx-ai-form{display:flex;flex-direction:column;gap:.75rem;margin:.6rem 0 1.4rem}
+.sx-ai-form p{margin:0}
+.sx-ai-field{display:flex;flex-direction:column;gap:.3rem;margin:0;font-weight:400}
+.sx-ai-form textarea{resize:vertical}
+.sx-ai-form-error{margin:.2rem 0;color:var(--sx-color-danger-on-surface,var(--sx-color-danger,#d33))}
+.sx-ai-form-error.is-ok{color:var(--sx-color-text-muted,inherit)}
+.sx-ai-dialog{box-sizing:border-box;width:min(32rem,calc(100vw - 1.5rem));max-height:min(44rem,calc(100dvh - 1.5rem));margin:auto;padding:0;border:1px solid var(--sx-color-border);border-radius:.8rem;background:var(--sx-color-surface-raised,var(--sx-color-surface));color:var(--sx-color-text);font:inherit;box-shadow:0 16px 48px #0005}
+.sx-ai-dialog[open]{display:flex;flex-direction:column}
+.sx-ai-dialog::backdrop{background:#0006}
+.sx-ai-dialog-head{flex:none;display:flex;align-items:flex-start;justify-content:space-between;gap:.6rem;padding:.8rem .7rem .3rem 1.1rem;overflow-wrap:anywhere}
+.sx-ai-dialog-head strong{font-size:1.08em;padding-top:.25rem;min-width:0}
+.sx-ai-dialog-body{overflow:auto;min-height:0;padding:.2rem 1.1rem 1.1rem}
+.sx-ai-dialog .sx-ai-form{margin-bottom:0}
+.sx-ai-move{display:flex;flex-direction:column;gap:.6rem}
+.sx-ai-move p{margin:0}
+.sx-ai-move-list{display:flex;flex-direction:column;max-height:18rem;overflow:auto}
+.sx-ai-choice{flex:none;display:flex;align-items:center;gap:.55rem;border:0;border-radius:.45rem;background:transparent;color:inherit;font:inherit;text-align:start;padding:.5rem .6rem;cursor:pointer;overflow-wrap:anywhere}
+.sx-ai-choice:hover{background:var(--sx-color-surface-hover)}
+.sx-ai-choice:disabled{opacity:.5;cursor:default}
+.sx-ai-file-list{margin:0;padding-inline-start:1.2rem;max-height:11rem;overflow:auto;overflow-wrap:anywhere}
+/* The project over the conversation; a closed chat says why in the place of the field. */
+#sx-ai-scroll .sx-ai-crumb{display:flex;align-items:center;gap:.4rem;margin:0 auto;font-size:.92em;color:var(--sx-color-text-muted,inherit)}
+.sx-ai-crumb .sx-ai-linkbtn{font-size:1em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sx-ai-composer>.sx-ai-wsbar{margin-inline:auto}
+.sx-ai-closed{padding:.7rem .9rem}
+.sx-ai-closed .sx-ai-iconbtn{border:1px solid var(--sx-color-border)}
+.sx-ai-chip select{max-width:14rem;text-overflow:ellipsis}
+.sx-ai-box-meta{flex-wrap:wrap}
+@media(max-width:1099px){.sx-ai-panel.sx-ai-on-page main,.sx-ai-panel.sx-ai-on-page.sx-ai-side-open main{grid-template-columns:16.5rem minmax(0,1fr)}}
+@media(max-width:700px){
+ .sx-ai-panel.sx-ai-on-page main,.sx-ai-panel.sx-ai-on-page.sx-ai-side-open main{grid-template-columns:minmax(0,1fr)}
+ .sx-ai-panel.sx-ai-on-page.sx-ai-show-chats .sx-ai-conversation{display:none}
+ .sx-ai-page-head h2{font-size:1.25rem}
+ .sx-ai-chat-row button[data-chat],.sx-ai-project-name{padding-block:.6rem}
+ .sx-ai-iconbtn .sx-ai-visually-hidden,.sx-ai-panel .sx-ai-wsbar .sx-ai-iconbtn span{display:inline}
+ .sx-ai-page-list .sx-ai-project-name{flex-wrap:wrap}
+ .sx-ai-page-list .sx-ai-project-name .sx-ai-chat-title{flex:1}
+ .sx-ai-page-list .sx-ai-project-name .sx-ai-chat-where{flex:1 0 100%;margin:0;padding-inline-start:1.55rem;white-space:normal}
+}
+@media(prefers-reduced-motion:reduce){.sx-ai-fold::after,.sx-ai-caret::before{transition:none}}
