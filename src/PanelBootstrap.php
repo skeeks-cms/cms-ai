@@ -5,15 +5,14 @@ namespace skeeks\cms\ai;
 use skeeks\cms\admin\themes\AdminTheme;
 use skeeks\cms\ai\service\AiAccess;
 use skeeks\cms\backend\widgets\BackendShellHeaderWidget;
-use skeeks\cms\models\CmsCompany;
 use skeeks\cms\widgets\admin\CrmCardBlocksWidget;
 use yii\base\BootstrapInterface;
 use yii\base\Event;
 use yii\helpers\Html;
 
 /**
- * Entry points of the SkeekS AI panel in the administration: the header button and the block
- * of the company card. Both appear only for a user with the SkeekS AI right on an installation
+ * Entry points of the SkeekS AI panel in the administration: the header button and the block «SkeekS AI»
+ * of CRM cards (CardBlock). Both appear only for a user with the SkeekS AI right on an installation
  * where SkeekS AI is set up (AiAccess::allowed()); the panel endpoints check the same.
  */
 final class PanelBootstrap implements BootstrapInterface
@@ -34,18 +33,17 @@ final class PanelBootstrap implements BootstrapInterface
             }
         });
         Event::on(CrmCardBlocksWidget::class, CrmCardBlocksWidget::EVENT_BLOCKS, static function ($event) {
-            if ($event->owner instanceof CmsCompany && $event->position === CrmCardBlocksWidget::POSITION_ASIDE && AiAccess::allowed()) {
+            if (AiAccess::allowed() && ($html = CardBlock::html($event->owner)) !== '') {
                 self::assets();
-                $event->blocks['skeeks-ai'] = self::button((int)$event->owner->id);
+                $event->blocks['skeeks-ai'] = $html;
             }
         });
     }
 
-    private static function button(?int $company = null): string
+    private static function button(): string
     {
         return Html::button('SkeekS AI', [
-            'type' => 'button', 'class' => 'btn btn-secondary btn-sm', 'data-sx-ai-open' => '',
-            'data-sx-ai-company' => $company, 'aria-haspopup' => 'dialog',
+            'type' => 'button', 'class' => 'btn btn-secondary btn-sm', 'data-sx-ai-open' => '', 'aria-haspopup' => 'dialog',
         ]);
     }
 

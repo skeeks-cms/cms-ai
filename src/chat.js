@@ -17,7 +17,7 @@ async function call(op,body){
  if(!r.ok)throw Error(data.error||data.message||"Запрос не выполнен.");
  return data;
 }
-let chatId=null,context="",pending=null,run=null,lastEventId=0,pollTimer=null,busy=false,current=null;
+let chatId=null,pending=null,run=null,lastEventId=0,pollTimer=null,busy=false,current=null;
 const active=r=>r && ["queued","running"].includes(r.status);
 // Short value at the right of a side panel row (like the Claude side panel).
 const rowValue=(id,...content)=>el(id).querySelector(".sx-ai-row-value").replaceChildren(...content);
@@ -549,7 +549,7 @@ async function ask(path,params={},body){
  return data;
 }
 const projects=(op,params)=>ask("projects",{op,...params});
-const projectsPost=(op,body)=>ask("projects",{op},body);
+const projectsPost=async(op,body)=>{const data=await ask("projects",{op},body);cardsChanged=true;return data;};
 /** After a redraw the keyboard stays where it was: the same node, or the new one with the same data-key. */
 function keepFocus(){
  const node=document.activeElement,key=node?.dataset?.key;
@@ -696,7 +696,7 @@ function fillProjects(){
  picker.value=mine?.id??"";
  el("newProjectLabel").hidden=!!chatId || !!page || !options.length;
 }
-el("newProject").onchange=()=>{const id=Number(el("newProject").value)||null;newChat(id).finally(()=>{fillProjects();el("newProject").focus({preventScroll:true});});};
+el("newProject").onchange=()=>{const id=Number(el("newProject").value)||null;newChat(id,draftRecord).finally(()=>{fillProjects();el("newProject").focus({preventScroll:true});});};
 // Menus of rows: one at a time, inside the row, with confirmations in place.
 let menu=null;
 function closeMenu(){
@@ -834,20 +834,34 @@ function form(fields,label,submit,...others){
 const field=(label,control,hint)=>h("label",{className:"sx-ai-field"},h("span",{textContent:label}),control,hint && h("span",{className:"sx-ai-note",textContent:hint}));
 const nameInput=value=>h("input",{className:"form-control",type:"text",maxLength:120,required:true,value:value||"",autocomplete:"off"});
 const descriptionInput=value=>h("textarea",{className:"form-control",maxLength:2000,rows:3,value:value||""});
-/** A new project; `then` — what to do with it instead of opening its page. */
-function createProject(then){
- const key=crypto.randomUUID().replaceAll("-",""),name=nameInput(),description=descriptionInput();
+/** A new project; `then` — what to do with it instead of opening its page; `from` — the record of a card it is made for (op=record). */
+function createProject(then,from){
+ const key=crypto.randomUUID().replaceAll("-",""),name=nameInput(from?.name),description=descriptionInput();
+ const has=!from?null:from.projects.length?"У этой записи уже есть "+(from.projects.length>1?"проекты":"проект")+": "+from.projects.map(p=>"«"+p.name+"»").join(", ")+". Создать ещё один?"
+  :from.others.length?"Проект по этой записи уже есть, его ведёт "+from.others.join(", ")+". Можно попросить добавить вас в участники или создать отдельный."
+  :from.archived.length?"Проект по этой записи есть в архиве: "+from.archived.map(p=>"«"+p.name+"»").join(", ")+". Его можно вернуть.":null;
  const box=dialog("Новый проект",form([
-  field("Название",name),field("Описание",description,"Коротко о работе: помощник учитывает его во всех чатах проекта."),
- ],"Создать",async()=>{
-  // The key makes a repeated press the same project.
-  const {project}=await projectsPost("create",{name:name.value,description:description.value,key});
+  has && h("p",{className:"sx-ai-form-hint",textContent:has}),
+  field("Название",name,from && "Название видят все участники проекта."),field("Описание",description,"Коротко о работе: помощник учитывает его во всех чатах проекта."),
+  from && h("div",{className:"sx-ai-field"},h("span",{textContent:"Связи"}),chips(from.links)),
+ ].filter(Boolean),"Создать",async()=>{
+  // The key makes a repeated press the same project; for a card it is the record and the last project it had.
+  const {project}=await (from?projectsPost("createFor",{record:from.ref,after:from.after,name:name.value,description:description.value})
+   :projectsPost("create",{name:name.value,description:description.value,key}));
   box.close();setOpen("p"+project.id,true);
   if(then)await then(project);else await openProject(project.id);
   refreshSidebar();
  },button("Отмена",()=>box.close())));
- name.focus();
+ name.focus();if(from)name.select();
 }
+/** Marks of links under a project's description and over a chat; a closed one says only that. */
+function chips(links,more){
+ const shown=more?links.slice(0,CHIPS):links;
+ return h("div",{className:"sx-ai-links"},...shown.map(l=>l.closed?h("span",{className:"sx-ai-link is-closed",textContent:"Связь недоступна"})
+  :h("a",{className:"sx-ai-link",href:l.url,target:"_blank",rel:"noopener",title:(l.own?"Чат открыт из этой карточки: ":"")+l.title+" №"+l.record},h("span",{textContent:l.title}),h("b",{textContent:l.name}))),
+  links.length>shown.length && h("button",{type:"button",className:"sx-ai-linkbtn",textContent:"Ещё "+(links.length-shown.length),onclick:more}));
+}
+const CHIPS=5;
 function fileList(files){return h("ul",{className:"sx-ai-file-list"},...files.map(f=>h("li",{textContent:f})));}
 /** «Перенести в проект…»: the choice, then what became of files with the same names. */
 function moveDialog(chat){
@@ -895,11 +909,13 @@ function moveDialog(chat){
 // ---------- pages in the place of the conversation: a project, the archive and the trash ----------
 /** null — the conversation; {kind: "project", project, chats, total, more, tab, panels} or {kind: "closed", tab}. */
 let page=null;
-const blankChat=project=>ask("api",{op:"history",new:1,project,company:context});
+const blankChat=(project,record)=>ask("api",{op:"history",new:1,project,record});
+/** The record of the card a chat not started yet was opened from: it goes with the first message. */
+let draftRecord=null;
 /** A chat not started yet: in the project, or without one. */
-function newChat(project=null){
+function newChat(project=null,record=null){
  return action(async()=>{
-  const data=await blankChat(project);
+  const data=await blankChat(project,record);draftRecord=record;
   stopPolling();showChats(false);render(data);
   panel.querySelector("[data-sx-rte-editor]")?.focus();
  });
@@ -943,7 +959,7 @@ function tabs(label,items,active,onshow){
 }
 function openProject(id,tab="chats"){
  return action(async()=>{
-  const [data,blank]=await Promise.all([projects("get",{id}),blankChat(id)]);
+  const [data,blank]=await Promise.all([projects("get",{id}),blankChat(id)]);draftRecord=null;
   stopPolling();render(blank,true);
   enterPage({kind:"project",...data,tab});
   drawProject();refreshSidebar();
@@ -964,10 +980,10 @@ const PROJECT_STATES={archived:"В архиве",deleted:"В корзине"};
 function drawProjectHead(){
  const p=page.project;
  const title=h("h2",{textContent:p.name});title.tabIndex=-1;
- // П3: ссылки на записи CRM (метки связей) встают сюда, под описание.
  el("pageHead").replaceChildren(...[
   h("p",{className:"sx-ai-page-kind"},fmSvg(fmIcons.dir),"Проект",PROJECT_STATES[p.state] && h("span",{className:"sx-ai-fm-badge",textContent:PROJECT_STATES[p.state]})),
   title,p.description && h("p",{className:"sx-ai-page-about",textContent:p.description}),
+  p.links.length>0 && chips(p.links,()=>openProject(p.id,"links")),
  ].filter(Boolean));
 }
 function drawProject(){
@@ -977,8 +993,9 @@ function drawProject(){
  if(p.state!=="deleted")items.push(
   {key:"files",label:"Файлы",fill:box=>fmMount(box)},
   {key:"memory",label:"Память и навыки",fill:projectMemory},
-  // П3: вкладка «Связи» (компания, клиент, услуга, сделка) — отдельной строкой здесь, только сотрудникам CRM.
   {key:"members",label:"Участники",fill:projectMembers});
+ // Links to records of the CRM: only for those who may use some of them (the service gives no kinds and no links to the rest).
+ if((p.linkKinds.length || p.links.length) && p.state!=="deleted")items.push({key:"links",label:"Связи",fill:projectLinks});
  if(p.canManage && p.state!=="deleted")items.push({key:"settings",label:"Настройки",fill:projectSettings});
  el("pageBody").replaceChildren(...tabs("Разделы проекта",items,page.tab,key=>{own.tab=key;}).nodes);
 }
@@ -1071,6 +1088,48 @@ function projectMembers(box){
  };
  search.oninput=()=>{clearTimeout(timer);timer=setTimeout(find,200);};
  box.append(h("div",{className:"sx-ai-form"},h("strong",{textContent:"Добавить участника"}),search,found));
+ find();
+}
+function projectLinks(box){
+ const p=page.project,status=h("p",{className:"sx-ai-form-error"}),list=h("div",{className:"sx-ai-page-list"});status.setAttribute("role","alert");
+ const change=async(op,body)=>{
+  status.textContent="";
+  try{const {links}=await projectsPost(op,{id:p.id,...body});projectChanged({id:p.id,links});draw();return true;}catch(e){status.textContent=e.message;return false;}
+ };
+ const draw=()=>{
+  const back=keepFocus();
+  list.replaceChildren(...p.links.map(l=>{
+   const row=h("div",{className:"sx-ai-chat-row sx-ai-member"},l.closed?h("span",{className:"sx-ai-member-name sx-ai-note",textContent:"Связь недоступна"})
+    :h("a",{className:"sx-ai-member-name",href:l.url,target:"_blank",rel:"noopener",textContent:l.name}),h("span",{className:"sx-ai-note",textContent:l.closed?"запись удалена или закрыта для вас":l.title+" №"+l.record}));
+   if(p.state==="active" && l.canRemove){
+    const off=h("button",{type:"button",className:"sx-ai-iconbtn",title:"Снять связь","aria-label":l.closed?"Снять недоступную связь":"Снять связь: "+l.title+" «"+l.name+"»"},fmSvg(fmIcons.close));
+    off.dataset.key="link:"+l.id;off.onclick=async()=>{off.disabled=true;if(!await change("unlink",{link:l.id}))off.disabled=false;else find();};row.append(off);
+   }
+   return row;
+  }));
+  if(!p.links.length)list.append(note("Связей пока нет.","sx-ai-list-note"));
+  back();
+ };
+ let find=()=>{};
+ box.append(note("Связь подсказывает помощнику, о ком и о чём этот проект, и показывает проект в карточке записи. Доступа к записи она не даёт и на расход не влияет."),list,status);
+ draw();
+ if(p.state!=="active" || !p.linkKinds.length)return;
+ const kind=h("select",{className:"form-control","aria-label":"Вид записи"},...p.linkKinds.map(k=>new Option(k.title,k.code)));
+ const search=h("input",{className:"form-control",type:"search",placeholder:"Название или номер","aria-label":"Какую запись связать"}),found=h("div",{className:"sx-ai-move-list"});
+ let version=0,timer;
+ find=async()=>{
+  const mine=++version;
+  try{
+   const {records}=await projects("records",{kind:kind.value,q:search.value.trim()});
+   if(mine!==version)return;
+   const free=records.filter(r=>!p.links.some(l=>!l.closed && l.kind+":"+l.record===r.record));
+   found.replaceChildren(...free.map(r=>h("button",{type:"button",className:"sx-ai-choice",onclick:async()=>{if(await change("link",{record:r.record})){search.value="";await find();search.focus();}}},
+    fmSvg(fmIcons.plus),h("span",{textContent:r.name}),!r.name.endsWith("№"+r.id) && h("span",{className:"sx-ai-note",textContent:"№"+r.id}))));
+   if(!free.length)found.append(note(records.length?"Найденные записи уже связаны.":"Ничего не нашли среди доступных вам записей."));
+  }catch(e){if(mine===version)found.replaceChildren(note(e.message));}
+ };
+ search.oninput=()=>{clearTimeout(timer);timer=setTimeout(find,250);};kind.onchange=find;
+ box.append(h("div",{className:"sx-ai-form"},h("strong",{textContent:"Добавить связь"}),h("div",{className:"sx-ai-link-find"},kind,search),found));
  find();
 }
 function projectSettings(box){
@@ -1182,6 +1241,9 @@ let shut=null;
 function renderProject(){
  const data=current,p=data.project,chat=data.chatId;
  el("crumb").hidden=!p;el("crumbProject").textContent=p?.name||"";
+ // Links of the project and, first, the record of the card the chat was opened from.
+ const links=[...(data.record?[{...data.record,own:true}]:[]),...(p?.links||[])];
+ el("links").hidden=!links.length;el("links").replaceChildren(...chips(links,p?()=>openProject(p.id,"links"):null).childNodes);
  el("folder").hidden=el("memory").hidden=!p || p.state==="deleted";
  // Without a project a chat has only files of its own; they appear with its first run.
  el("chatFiles").hidden=!!p || !chat || data.workspace?.changed===null || !data.workspace?.canRead;
@@ -1520,7 +1582,7 @@ function render(data,forPage=false){
  if(follow)scroll.scrollTop=scroll.scrollHeight;
  const engine=data.engine;
  const profile=!data.chatId?"":engine==="claude-vclaude"?"Claude через VClaude · результаты REST передаются провайдеру":engine==="claude-personal"?"Claude · личное подключение":engine==="opencode"?"OpenCode · бесплатные модели, лимит поставщика":names[engine]||"Codex";
- el("context").textContent=[data.company?"Компания №"+data.company:"",profile].filter(Boolean).join(" · ");
+ el("context").textContent=profile;
  if(active(run))poll();
 }
 async function open(params){
@@ -1575,7 +1637,7 @@ async function sendMessage(message,uploads,waited=false){
  const clientKey=crypto.randomUUID().replaceAll("-","");
  await action(async()=>{
   try{
-   const result=await call("message",{chatId,engine:el("engine").value,model:el("model").value,effort:el("effort").value,company:context||null,clientKey,message,uploads,project:chatId?undefined:projectId()});
+   const result=await call("message",{chatId,engine:el("engine").value,model:el("model").value,effort:el("effort").value,record:chatId?undefined:draftRecord,clientKey,message,uploads,project:chatId?undefined:projectId()});
    if(!waited){editor.replaceChildren();el("message").value="";panel.querySelector("[data-sx-attach-list]").replaceChildren();}
    await open({chat:result.chatId});
   }catch(e){
@@ -1833,22 +1895,48 @@ el("stop").onclick=()=>action(async()=>{
  run=await call("cancel",{chatId,runId:run.id});
  if(active(run)){renderRun();poll();}else await open({chat:chatId});
 });
+/** From a card of the CRM: a new project for its record, or a new chat — in its project, when there is one. */
+async function fromCard(ref,what){
+ let d=null;
+ // Behind the dialog the window is not empty: the latest chat is there.
+ await action(async()=>{if(!current)await open({});d={...await projects("record",{record:ref}),ref};});
+ if(!d)return;
+ if(what==="create")return createProject(null,d);
+ if(d.projects.length<2)return newChat(d.projects[0]?.id??null,ref);
+ const go=id=>{box.close();newChat(id,ref);};
+ const box=dialog("В каком проекте начать чат?",h("div",{className:"sx-ai-move-list"},...d.projects.map(p=>h("button",{type:"button",className:"sx-ai-choice",onclick:()=>go(p.id)},fmSvg(fmIcons.dir),h("span",{textContent:p.name}))),
+  h("button",{type:"button",className:"sx-ai-choice",onclick:()=>go(null)},fmSvg(fmIcons.undo),h("span",{textContent:"Без проекта"}))));
+ box.querySelector(".sx-ai-choice").focus();
+}
+// Blocks of cards under the window: drawn anew by the server when projects have changed (its own escaped markup).
+let cardsChanged=false;
+async function refreshCards(){
+ if(!cardsChanged)return;cardsChanged=false;
+ for(const box of document.querySelectorAll("[data-sx-ai-card]"))try{box.innerHTML=(await projects("card",{record:box.dataset.sxAiCard})).html;}catch{}
+}
 document.addEventListener("click",event=>{
  const trigger=event.target.closest("[data-sx-ai-open]");
  if(!trigger)return;
- const company=trigger.dataset.sxAiCompany || document.querySelector("[data-sx-ai-company]")?.dataset.sxAiCompany || "";
+ event.preventDefault();
  if(!panel.open){document.documentElement.classList.add("sx-ai-open");panel.showModal();panel.getBoundingClientRect();panel.classList.add("is-shown");panel.querySelector("[data-sx-rte-editor]")?.focus({preventScroll:true});
   // How many files the project has, for the side panel row; the window itself reads them when opened.
   if(fm.scope==="project" && projectId()!==null && (!fm.box || fm.box.hidden))fmLoad();}
- if(company===context && current){
+ const {sxAiProject:project,sxAiCreate:create,sxAiChat:chat}=trigger.dataset;
+ if(project || create || chat){
+  // After a refusal the window is not empty either.
+  (project?openProject(Number(project)):fromCard(create||chat,create?"create":"chat")).then(()=>{
+   if(!current){const text=el("status").textContent;open({}).then(()=>{if(text)el("status").textContent=text;}).catch(()=>{});}
+  });
+  return;
+ }
+ if(current){
    if(chatId)open({chat:chatId}).catch(e=>el("status").textContent=e.message);
    return;
  }
- context=company;
  el("status").textContent="Открываю переписку…";
- open({company}).then(()=>el("status").textContent="").catch(e=>el("status").textContent=e.message);
+ open({}).then(()=>el("status").textContent="").catch(e=>el("status").textContent=e.message);
 });
-panel.addEventListener("close",()=>{stopPolling();document.documentElement.classList.remove("sx-ai-open");});
+panel.addEventListener("close",()=>{stopPolling();refreshCards();document.documentElement.classList.remove("sx-ai-open");});
 // Close with the same slide; Esc goes through the same path.
 let closing=null;
 function closePanel(){

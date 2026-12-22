@@ -111,7 +111,8 @@ final class ChatStoreController extends BearerAuthenticatedController
                     ->innerJoin(['r'=>'{{%cms_job_run}}'],'r.id=d.run_id')
                     ->select(['r.id','r.status','r.job_type','d.done'])->where(['d.chat_id'=>$chat['id']])->orderBy(['r.id'=>SORT_DESC])->one() ?: null;
                 $chat['files'] = $attachments->select(['a.id','a.name','a.size','a.message_id','a.kind','m.role','key'=>'a.store_key'])->orderBy('a.id')->all();
-                unset($chat['transfer_proposal']);
+                // The record of the chat comes with agentStart, with the rights of the employee checked.
+                unset($chat['transfer_proposal'], $chat['company_id'], $chat['record_kind'], $chat['record_id']);
                 return $chat;
             }
             if ($op === 'catalogSeen') {

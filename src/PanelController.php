@@ -5,6 +5,7 @@ namespace skeeks\cms\ai;
 use skeeks\cms\ai\service\AiAccess;
 use skeeks\cms\ai\service\ChatApi;
 use skeeks\cms\ai\service\ChatList;
+use skeeks\cms\ai\service\ProjectLinks;
 use skeeks\cms\ai\service\Projects;
 use skeeks\cms\ai\service\Workspace;
 use skeeks\cms\services\TemporaryUploads;
@@ -169,11 +170,17 @@ final class PanelController extends Controller
      *   GET  projects?op=chats&id=&offset=       the next own chats of the project
      *   GET  projects?op=candidates&id=&q=       whom one can add
      *   GET  projects?op=payers                  services that can pay for a project
+     *   GET  projects?op=records&kind=&q=        records of a kind to link (ProjectLinks: the rights of the CRM)
+     *   GET  projects?op=record&record=          a card's record: its projects, the name and the links of a new one
+     *   GET  projects?op=card&record=            the rows of the card's block, drawn anew
      *   POST projects?op=create                  {name, description, key}
      *   POST projects?op=update                  {id, name?, description?, runMinutes?, account?, owner?}
      *   POST projects?op=archive|unarchive|restore {id}
      *   POST projects?op=delete                  {id, confirm: the name typed}
      *   POST projects?op=addMember|removeMember  {id, user}
+     *   POST projects?op=link                    {id, record: "cms_deal:15"}
+     *   POST projects?op=unlink                  {id, link: the link's own number}
+     *   POST projects?op=createFor               {record, after, name, description} «Создать проект» of a card
      */
     public function actionProjects(string $op)
     {
@@ -192,6 +199,13 @@ final class PanelController extends Controller
                         return ['people' => Projects::candidates($id, (string)$request->get('q', ''))];
                     case 'payers':
                         return ['payers' => Projects::payers()];
+                    case 'records':
+                        return ['records' => ProjectLinks::search((string)$request->get('kind'), (string)$request->get('q', ''))];
+                    case 'record':
+                        return ProjectLinks::prepare((string)$request->get('record'));
+                    case 'card':
+                        ProjectLinks::resolve([(string)$request->get('record')]);
+                        return ['html' => CardBlock::rows((string)$request->get('record'))];
                 }
                 throw new HttpException(405);
             }
@@ -214,6 +228,12 @@ final class PanelController extends Controller
                     return ['members' => Projects::addMember($id, (int)($data['user'] ?? 0))];
                 case 'removeMember':
                     return ['members' => Projects::removeMember($id, (int)($data['user'] ?? 0))];
+                case 'link':
+                    return ['links' => ProjectLinks::add($id, is_string($data['record'] ?? null) ? $data['record'] : '')];
+                case 'unlink':
+                    return ['links' => ProjectLinks::remove($id, (int)($data['link'] ?? 0))];
+                case 'createFor':
+                    return ['project' => ProjectLinks::create(is_string($data['record'] ?? null) ? $data['record'] : '', array_intersect_key($data, ['name' => 1, 'description' => 1, 'after' => 1]))];
             }
             throw new HttpException(405);
         });
@@ -279,11 +299,11 @@ final class PanelController extends Controller
             switch ($op) {
                 case 'history':
                     if ($request->get('new')) {
-                        // A chat not started yet: in the project it is going to be opened in, or without one.
-                        return ChatApi::blank((int)$request->get('project') ?: null, (int)$request->get('company') ?: null);
+                        // A chat not started yet: in the project it is going to be opened in, or without one; `record` — the card's.
+                        return ChatApi::blank((int)$request->get('project') ?: null, is_string($record = $request->get('record')) ? $record : null);
                     }
                     $chat = $request->get('chat');
-                    return ChatApi::chat($chat === null || $chat === '' ? null : (int)$chat, (int)$request->get('company') ?: null);
+                    return ChatApi::chat($chat === null || $chat === '' ? null : (int)$chat);
                 case 'usage':
                     return ChatApi::usage((int)$request->get('chat') ?: null);
                 case 'events':
