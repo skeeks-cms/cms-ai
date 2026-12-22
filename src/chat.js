@@ -789,7 +789,11 @@ async function refreshSidebar(){
  }catch(error){if(version===sidebarVersion){sidebarSignature="";listStatus("Не удалось обновить список чатов.");}}
 }
 /** Something in the lists has changed: the column and, when a project is open, its chats. */
-async function listsChanged(){await Promise.all([refreshSidebar(),page?.reload?.()]);}
+async function listsChanged(){
+ // The «Чаты» tab not opened yet has nothing to redraw: it reads its list anew when it is.
+ if(page && !page.reload)page.stale=true;
+ await Promise.all([refreshSidebar(),page?.reload?.()]);
+}
 async function changeSidebar(change){
  if(updatingSidebar)return;
  updatingSidebar=true;
@@ -996,6 +1000,7 @@ function projectChats(box){
   Object.assign(own,{chats,more:d.more,total:d.total});draw();
  };
  box.append(note("Здесь только ваши чаты. Переписку других участников не видит никто, даже администратор."),list);draw();
+ if(own.stale)own.reload();
 }
 // Память проекта: правила и навыки, их правят все участники.
 async function projectMemory(box){
@@ -1314,34 +1319,39 @@ function renderRun(){
  if(editor)editor.dataset.placeholder=working?"Следующее сообщение встанет в очередь…":page?.kind==="project"?"Новый чат в этом проекте…":"Напишите сообщение…";
  renderQueue();
 }
-// One queued message, as in the desktop app: it is sent when the current run ends.
-let queued=null;
+// One queued message per chat, as in the desktop app: it is sent when the run of that chat ends — or, when another chat
+// is open by then, as soon as the employee comes back. It never leaves for another chat.
+const queue=new Map();
+const setQueued=message=>{if(message)queue.set(chatId,message);else queue.delete(chatId);renderQueue();};
 function renderQueue(){
+ const queued=queue.get(chatId);
  el("queue").hidden=!queued;
  el("queueSend").hidden=!queued || !!queued.uploads.length || !active(run) || !!run?.cancelRequested;
  el("queueText").textContent=queued?(queued.message||"Прикреплённые файлы: "+queued.uploads.length):"";
 }
 function flushQueue(){
- if(!queued || active(run) || pending || busy)return;
+ const queued=queue.get(chatId);
+ if(!queued || active(run) || pending || busy || shut)return;
  // Refused by the balance: the message stays queued with the reason, the employee removes it or waits.
  if(!current?.limitNotice && unitsRefusal()){el("status").textContent=el("limit").hidden?unitsRefusal():"";return;}
- const next=queued;queued=null;renderQueue();
- sendMessage(next.message,next.uploads);
+ setQueued(null);
+ sendMessage(queued.message,queued.uploads,true);
 }
 // Send the queued message into the working run: the agent takes it into account at its next step.
 el("queueSend").onclick=()=>{
+ const queued=queue.get(chatId);
  if(!queued || !active(run))return;
- const next=queued;
  action(async()=>{
-  try{await call("steer",{chatId,runId:run.id,message:next.message});queued=null;renderQueue();await open({chat:chatId});}
+  try{await call("steer",{chatId,runId:run.id,message:queued.message});setQueued(null);await open({chat:chatId});}
   catch(e){renderQueue();throw e;}
  });
 };
 el("queueCancel").onclick=()=>{
+ const queued=queue.get(chatId);
  if(!queued)return;
  const editor=panel.querySelector("[data-sx-rte-editor]");
  if(!editor.innerText.trim())editor.textContent=queued.message;
- queued=null;renderQueue();editor.focus();
+ setQueued(null);editor.focus();
 };
 // The answer appears progressively, keeping links and formatting.
 function typeIn(node){
@@ -1547,9 +1557,10 @@ async function action(fn){
  for(const b of off)b.disabled=true;
  try{await fn();el("status").textContent="";}
  catch(e){el("status").textContent=e.message;if(page?.kind==="closed")say(e.message);}
- finally{busy=false;for(const b of off)b.disabled=false;renderRun();back();}
+ finally{busy=false;for(const b of off)b.disabled=false;renderRun();back();flushQueue();}
 }
-async function sendMessage(message,uploads){
+/** `waited` — a message from the queue: the field may already hold the next one, which stays as it is. */
+async function sendMessage(message,uploads,waited=false){
  const editor=panel.querySelector("[data-sx-rte-editor]");
  // The balance refuses in advance: nothing is sent (neither the message nor its files), the text stays in the field.
  const refusal=current?.limitNotice?null:unitsRefusal();
@@ -1565,9 +1576,13 @@ async function sendMessage(message,uploads){
  await action(async()=>{
   try{
    const result=await call("message",{chatId,engine:el("engine").value,model:el("model").value,effort:el("effort").value,company:context||null,clientKey,message,uploads,project:chatId?undefined:projectId()});
-   editor.replaceChildren();el("message").value="";panel.querySelector("[data-sx-attach-list]").replaceChildren();
+   if(!waited){editor.replaceChildren();el("message").value="";panel.querySelector("[data-sx-attach-list]").replaceChildren();}
    await open({chat:result.chatId});
-  }catch(e){bubble.remove();throw e;}
+  }catch(e){
+   bubble.remove();
+   if(waited && message && !editor.innerText.trim())editor.textContent=message;
+   throw e;
+  }
  });
 }
 const toggle=el("toggleChats");
@@ -1780,10 +1795,9 @@ panel.querySelector(".sx-ai-box").onsubmit=async e=>{
  if (message.length>1800){el("status").textContent="Максимальная длина сообщения — 1800 символов.";return;}
  if (!uploads.length && !message)return;
  if (active(run) || pending){
-  if(queued){el("status").textContent="В очереди уже есть сообщение. Уберите его или дождитесь ответа.";return;}
-  queued={message,uploads};
+  if(queue.has(chatId)){el("status").textContent="В очереди уже есть сообщение. Уберите его или дождитесь ответа.";return;}
   panel.querySelector("[data-sx-rte-editor]").replaceChildren();el("message").value="";panel.querySelector("[data-sx-attach-list]").replaceChildren();
-  renderQueue();return;
+  setQueued({message,uploads});return;
  }
  await sendMessage(message,uploads);
 };
@@ -1814,7 +1828,7 @@ if(Recognition){
  };
 }
 el("confirm").onclick=()=>action(async()=>{run=await call("confirm",{chatId,id:pending.id});await open({chat:chatId});});
-el("reject").onclick=()=>action(async()=>{await call("reject",{chatId,id:pending.id});await open({chat:chatId});}).then(flushQueue);
+el("reject").onclick=()=>action(async()=>{await call("reject",{chatId,id:pending.id});await open({chat:chatId});});
 el("stop").onclick=()=>action(async()=>{
  run=await call("cancel",{chatId,runId:run.id});
  if(active(run)){renderRun();poll();}else await open({chat:chatId});
