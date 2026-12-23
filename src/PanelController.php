@@ -3,6 +3,7 @@
 namespace skeeks\cms\ai;
 
 use skeeks\cms\ai\service\AiAccess;
+use skeeks\cms\ai\service\Approval;
 use skeeks\cms\ai\service\ChatApi;
 use skeeks\cms\ai\service\ChatList;
 use skeeks\cms\ai\service\ProjectLinks;
@@ -290,7 +291,7 @@ final class PanelController extends Controller
         $request = Yii::$app->request;
         $response = Yii::$app->response;
         $get = ['history', 'events', 'file', 'settings', 'usage'];
-        $post = ['message', 'confirm', 'reject', 'cancel', 'settings', 'rename', 'delete', 'steer'];
+        $post = ['message', 'confirm', 'reject', 'cancel', 'settings', 'rename', 'delete', 'steer', 'approval'];
         if (!($request->isGet && in_array($op, $get, true)) && !($request->isPost && in_array($op, $post, true))) {
             throw new HttpException(405);
         }
@@ -342,6 +343,9 @@ final class PanelController extends Controller
                     return ChatApi::cancel((int)($data['chatId'] ?? 0), (int)($data['runId'] ?? 0));
                 case 'steer':
                     return ChatApi::steer((int)($data['chatId'] ?? 0), (int)($data['runId'] ?? 0), (string)($data['message'] ?? ''));
+                case 'approval':
+                    // How the changes of the chat are confirmed: `ask` or `auto` («Подтверждать за меня»); the service decides whether it may.
+                    return Approval::set((int)($data['chatId'] ?? 0), is_string($data['mode'] ?? null) ? $data['mode'] : '');
                 case 'rename':
                     ChatApi::rename((int)($data['chatId'] ?? 0), (string)($data['title'] ?? ''));
                     return ['ok' => true];

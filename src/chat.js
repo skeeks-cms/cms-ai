@@ -1176,7 +1176,7 @@ function projectSite(box){
   const status=h("p",{className:"sx-ai-form-error"});status.setAttribute("role","alert");
   part.replaceChildren(h("strong",{textContent:"Сайт проекта"}));
   if(p.target){
-   part.append(siteLine(p.target),note("Помощник читает страницы сайта и готовит изменения, записывает их только после подтверждения."));
+   part.append(siteLine(p.target),note("Помощник читает страницы сайта и готовит изменения"+(current?.approval?". Как их подтверждать, выбирается в каждом чате.":", записывает их только после подтверждения.")));
    if(p.target.canRemove && p.state==="active")part.append(h("div",{className:"sx-ai-actions"},button("Снять сайт…",()=>{
     const box=dialog("Снять сайт с проекта?",form([h("p",{textContent:"Помощник больше не сможет работать с сайтом"+(p.target.name?" «"+p.target.name+"»":"")+" в этом проекте, а ждущие подтверждения действия на нём не выполнятся."}),
      h("p",{textContent:"Сам сайт, проект, чаты и файлы останутся. Сайт можно подключить снова или к другому проекту."})],"Снять сайт",async()=>{await change(null);box.close();say("Сайт снят с проекта.");},button("Отмена",()=>box.close())));
@@ -1422,7 +1422,7 @@ const actionNouns=[["cms_site_phone","телефон сайта"],["cms_site_ema
 const argLabels={name:"Название",title:"Название",description:"Описание",cms_company_id:"Компания №",company_id:"Компания №",executor_id:"Исполнитель №",
  cms_project_id:"Проект №",cms_deal_id:"Услуга №",service_id:"Услуга №",cms_lead_id:"Сделка №",plan_start_at:"Начало",plan_end_at:"Срок",status:"Статус",
  text:"Текст",subject:"Тема",id:"Запись №",pid:"Родительский раздел №",parent_id:"Родительский раздел №",code:"Адрес",css:"CSS",path:"Файл",tree_id:"Раздел №",value:"Значение",
- description_short:"Краткое описание",description_full:"Полное описание",price:"Цена",active:"Активна"};
+ description_short:"Краткое описание",description_full:"Полное описание",price:"Цена",active:"Активна",publish:"Опубликовать",is_index:"Показывать поисковикам",view_file:"Шаблон страницы",redirect_tree_id:"Переход на раздел №",tree_type_id:"Вид раздела №"};
 function describePending(p){
  // A file of the draft for the site: what goes where, in words; the file itself is attached to the answer above.
  if(p.tool==="site_publish"){
@@ -1436,7 +1436,7 @@ function describePending(p){
  const add=(key,value)=>{
   if(key==="request_key" || value===null || value===undefined || value==="")return;
   if(typeof value==="object" && !Array.isArray(value)){for(const [k,v] of Object.entries(value))add(k,v);return;}
-  const shown=Array.isArray(value)?value.map(v=>typeof v==="object"?JSON.stringify(v):String(v)).join(", "):String(value);
+  const shown=typeof value==="boolean"?(value?"да":"нет"):Array.isArray(value)?value.map(v=>typeof v==="object"?JSON.stringify(v):String(v)).join(", "):String(value);
   rows.push([argLabels[key]||key,shown.length>300?shown.slice(0,300)+"…":shown]);
  };
  for(const [k,v] of Object.entries(p.args||{}))add(k,v);
@@ -1449,7 +1449,7 @@ function renderPending(){
  const {title,rows}=describePending(pending);
  const site=pending.target?.kind==="site";
  box.querySelector("strong").textContent=site?"Действие на сайте «"+pending.target.name+"»":"Действие в CRM";
- rows.unshift(["Что сделать",title]);
+ rows.unshift(["Что сделать",title],...(pending.reason?[["Почему спрашиваю",pending.reason]]:[]));
  const list=document.createElement("dl");list.className="sx-ai-pending-fields";
  for(const [k,v] of rows){const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=k;dd.textContent=v;list.append(dt,dd);}
  const tech=document.createElement("details"),summary=document.createElement("summary"),pre=document.createElement("pre");
@@ -1547,6 +1547,62 @@ function renderEfforts(engine,selected){
  picker.value=levels.includes(selected)?selected:"";
  el("effortLabel").hidden=!levels.length;
 }
+// How the changes of the chat are confirmed (data.approval of the service; null — nothing to choose). «Подтверждать за меня» is
+// switched on after an explanation; the service checks everything again and may refuse. Off — always, a run going now included.
+let draftApproval="ask";
+const approvalMode=()=>chatId?current?.approval?.mode||"ask":draftApproval;
+function renderApproval(){
+ const a=current?.approval||null,auto=!!a && approvalMode()==="auto";
+ if(!a)draftApproval="ask";
+ el("approvalLabel").hidden=!a;el("approvalLabel").classList.toggle("is-on",auto);el("approval").value=auto?"auto":"ask";
+ const line=el("approvalNote");line.hidden=!auto;line.classList.toggle("is-closed",!!(auto && a.closed));
+ line.textContent=!auto?"":a.closed?"Сайт сейчас закрыт: "+a.closed+" Чтобы продолжить без него, включите «Спрашивать разрешение».":"Помощник сам меняет сайт"+(a.site?" «"+a.site.name+"»":"")+". CRM в этом режиме закрыта.";
+}
+function explainApproval(){
+ const a=current.approval,item=(title,text)=>h("li",{},h("b",{textContent:title}),document.createTextNode(" "+text));
+ const talked=current.history.some(e=>e.role==="assistant");
+ const turnOn=button("Включить",async()=>{
+  turnOn.disabled=true;error.textContent="";
+  try{
+   if(chatId)current.approval=(await call("approval",{chatId,mode:"auto"})).approval;else draftApproval="auto";
+   renderApproval();box.close();
+  }catch(e){error.textContent=e.message;turnOn.disabled=false;}
+ },true);
+ const error=h("p",{className:"sx-ai-form-error"});error.setAttribute("role","alert");
+ const box=dialog("Подтверждать за меня",
+  h("p",{},document.createTextNode("Помощник будет сам менять сайт "),h("a",{href:a.site.url,target:"_blank",rel:"noopener",textContent:a.site.name}),document.createTextNode(", не спрашивая о каждом изменении.")),
+  h("ul",{className:"sx-ai-approval-list"},
+   item("Сделает сам:","страницы и новости, их тексты и картинки, публикацию, цвета, шрифты, шапку и подвал."),
+   item("Спросит:","перед сменой адреса страницы и её снятием с публикации, перед изменением контактов и когда в тексте есть чужой код."),
+   item("CRM будет закрыта.","Клиентов, задачи и услуги помощник в этом режиме не увидит."),
+   talked && item("Своих прежних ответов в этом чате он тоже не увидит.","Напишите, что из них нужно для сайта."),
+   item("Файлы проекта и этого чата ему видны.","Проверьте, что среди них нет данных, которым не место на открытом сайте.")),
+  h("p",{className:"sx-ai-note",textContent:"Вернуть «Спрашивать разрешение» можно в любой момент, даже во время работы."}),
+  error,h("div",{className:"sx-ai-actions"},turnOn,button("Отмена",()=>box.close())));
+ turnOn.focus();
+}
+el("approval").onchange=()=>{
+ const wanted=el("approval").value;
+ // Until it is really switched the list shows what is in force.
+ renderApproval();
+ if(wanted===approvalMode())return;
+ if(wanted==="auto"){
+  if(current.approval.refusal){el("status").textContent=current.approval.refusal;return;}
+  el("status").textContent="";explainApproval();return;
+ }
+ if(!chatId){draftApproval="ask";renderApproval();return;}
+ action(async()=>{current.approval=(await call("approval",{chatId,mode:"ask"})).approval;renderApproval();});
+};
+/** What was done on the site, under the answer: the service names each change and gives its page. */
+function doneOnSite(list){
+ const open=list.length<=6,box=h(open?"section":"details",{className:"sx-ai-done"});
+ const lost=list.filter(a=>a.state!=="done").length;
+ box.append(h(open?"strong":"summary",{textContent:"Сделано на сайте: "+(list.length-lost)+(lost?" · не проверено: "+lost:"")}),
+  h("ul",{},...list.map(a=>h("li",{className:a.state==="done"?"is-done":"is-unknown"},
+   a.url?h("a",{href:a.url,target:"_blank",rel:"noopener",textContent:a.title}):h("span",{textContent:a.title}),
+   a.state!=="done" && h("span",{className:"sx-ai-note",textContent:"связь прервалась — проверьте на сайте"})))));
+ return box;
+}
 // The unit account of the project (data.units; null — accounting off, the window is as before it).
 // The service knows the refusal in advance; for «no rate for the model» it is the refusal of the chat's model, so another
 // model chosen in the composer is left to the service.
@@ -1604,11 +1660,15 @@ function render(data,forPage=false){
  renderModels(data.chatId?data.engine:picker.value,data.chatId?data.model:el("model").value,data.chatId?data.effort:el("effort").value);
  renderUnits();
  const scroll=el("scroll");
+ const formerChat=chatId;
  const follow=chatId!==data.chatId || scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<80;
  if(chatId!==data.chatId)seenAnswer=0;
  const newAnswer=chatId===data.chatId && seenAnswer>0;
  const otherChat=chatId!==data.chatId;
  chatId=data.chatId;
+ // A mode chosen for a chat not started yet belongs to that chat and its project.
+ if(formerChat!==chatId || former!==projectId())draftApproval="ask";
+ renderApproval();
  // The drawer of files follows the open chat: its draft and changes are another chat's now.
  if(fm.box && !fm.box.hidden && !fm.box.classList.contains("is-inline")){
   if(forPage || (!chatId && projectId()===null))fmClose();else if(otherChat || former!==projectId())fmScope(fm.scope);
@@ -1616,7 +1676,11 @@ function render(data,forPage=false){
  el("title").textContent=data.chatId?data.title:"Новый чат";
  if(!forPage)refreshSidebar();
  el("messages").replaceChildren();
+ // Changes of the site belong to the message they were made for: they stand after its last answer.
+ let made=null;
+ const showMade=()=>{if(made)el("messages").append(doneOnSite(made));made=null;};
  for(const entry of data.history){
+  if(entry.role==="user"){showMade();made=data.actions?.[entry.id]||null;}
   const item=document.createElement("article");item.className=entry.role;
   if(entry.role==="assistant"){
     let cursor=0;
@@ -1658,6 +1722,7 @@ function render(data,forPage=false){
   else if(entry.role==="user" && data.runStats?.[entry.id]?.units!==undefined)el("messages").append(runCost(data.runStats[entry.id]));
   if(entry.role==="assistant" && newAnswer && Number(entry.id)>seenAnswer)typeIn(item);
  }
+ showMade();
  renderProject();
  renderProposal(data);
  renderWorkspace(data);
@@ -1728,7 +1793,7 @@ async function sendMessage(message,uploads,waited=false){
  const clientKey=crypto.randomUUID().replaceAll("-","");
  await action(async()=>{
   try{
-   const result=await call("message",{chatId,engine:el("engine").value,model:el("model").value,effort:el("effort").value,record:chatId?undefined:draftRecord,clientKey,message,uploads,project:chatId?undefined:projectId()});
+   const result=await call("message",{chatId,engine:el("engine").value,model:el("model").value,effort:el("effort").value,record:chatId?undefined:draftRecord,clientKey,message,uploads,project:chatId?undefined:projectId(),approval:!chatId && draftApproval==="auto"?"auto":undefined});
    if(!waited){editor.replaceChildren();el("message").value="";panel.querySelector("[data-sx-attach-list]").replaceChildren();}
    await open({chat:result.chatId});
   }catch(e){

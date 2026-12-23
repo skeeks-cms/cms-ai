@@ -417,3 +417,20 @@ a.sx-ai-link:hover{background:var(--sx-color-surface-hover);color:inherit;text-d
 .sx-ai-link-find select{flex:0 1 11rem}
 .sx-ai-link-find input{flex:1 1 14rem;min-width:0}
 .sx-ai-form-hint{margin:0;padding:.55rem .75rem;border-radius:.5rem;background:var(--sx-color-surface-hover)}
+/* How changes are confirmed (step З8-1): the choice by the composer, its line, what was done on the site under an answer. */
+.sx-ai-chip.is-on{border-color:var(--sx-color-accent,currentColor);color:var(--sx-color-text)}
+.sx-ai-composer>.sx-ai-approval-note{margin:.15rem auto 0;padding-inline:.25rem}
+.sx-ai-approval-note.is-closed{color:var(--sx-color-danger,#d33)}
+.sx-ai-dialog .sx-ai-actions{margin-top:.8rem}
+.sx-ai-approval-list{margin:.6rem 0;padding-inline-start:1.2rem}
+.sx-ai-approval-list li{margin:.35rem 0;overflow-wrap:anywhere}
+.sx-ai-done{box-sizing:border-box;width:100%;margin:.1rem 0 .8rem;padding:.55rem 1rem;border:1px solid var(--sx-color-border);border-radius:.6rem;font-size:.94em}
+.sx-ai-done>strong,.sx-ai-done>summary{font-weight:500}
+.sx-ai-done>summary{cursor:pointer}
+.sx-ai-done ul{list-style:none;margin:.3rem 0 0;padding:0}
+.sx-ai-done li{display:flex;flex-wrap:wrap;gap:0 .5rem;padding:.12rem 0;overflow-wrap:anywhere}
+.sx-ai-done li>*{min-width:0}
+.sx-ai-done li::before{content:"✓";flex:none;width:.9rem;color:var(--sx-color-success,var(--sx-color-accent,currentColor))}
+.sx-ai-done li.is-unknown::before{content:"?";color:var(--sx-color-danger,#d33)}
+.sx-ai-done li .sx-ai-note{margin:0}
+@media(max-width:700px){.sx-ai-done li a{padding:.2rem 0}}

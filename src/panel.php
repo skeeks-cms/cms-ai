@@ -48,10 +48,12 @@ $icon = static function (string $path): string {
 <span id="sx-ai-engineName" class="sx-ai-chip" hidden></span>
 <label id="sx-ai-modelLabel" class="sx-ai-chip" hidden title="Модель для следующего поручения"><span class="sx-ai-visually-hidden">Модель</span><select id="sx-ai-model"></select></label>
 <label id="sx-ai-effortLabel" class="sx-ai-chip" hidden title="Глубина рассуждений: выше — точнее, но дольше и больше токенов"><span class="sx-ai-visually-hidden">Глубина рассуждений</span><select id="sx-ai-effort"></select></label>
+<label id="sx-ai-approvalLabel" class="sx-ai-chip" hidden title="Как подтверждать действия"><span class="sx-ai-visually-hidden">Как подтверждать действия</span><select id="sx-ai-approval"><option value="ask">Спрашивать разрешение</option><option value="auto">Подтверждать за меня</option></select></label>
 <span class="sx-ai-spacer"></span>
 <p id="sx-ai-job" role="status"></p>
 <span id="sx-ai-balance" class="sx-ai-balance" hidden></span>
 </div>
+<p id="sx-ai-approvalNote" class="sx-ai-note sx-ai-approval-note" role="status" hidden></p>
 <p id="sx-ai-status" role="status"></p>
 <p id="sx-ai-setup" class="sx-ai-note sx-ai-setup" role="note" hidden></p>
 <p id="sx-ai-limit" class="sx-ai-note sx-ai-setup" role="status" hidden></p>

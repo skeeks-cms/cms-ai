@@ -3,6 +3,7 @@
 namespace skeeks\cms\ai;
 
 use skeeks\cms\ai\service\AiAccess;
+use skeeks\cms\ai\service\Approval;
 use skeeks\cms\ai\service\ChatApi;
 use skeeks\cms\ai\service\Projects;
 use skeeks\cms\ai\service\RunBridge;
@@ -25,6 +26,9 @@ use yii\web\UnauthorizedHttpException;
  * run, and with it which employee and chat. The link key opens operations of this run under its current lease only, and only
  * here: REST and MCP of the CRM do not know it. A CRM token opens the background site drafts and the project settings of the
  * pilot (`draftStep`, `settings`), and a run handed over before link keys appeared — nothing of any other run.
+ *
+ * A run in the mode «Подтверждать за меня» (Approval) works on a site open to everybody without the CRM: it gets the employee's
+ * own messages and files, and the answers and files of runs in this same mode — never an answer that may quote the CRM.
  */
 final class ChatStoreController extends BearerAuthenticatedController
 {
@@ -71,7 +75,8 @@ final class ChatStoreController extends BearerAuthenticatedController
             throw new ForbiddenHttpException();
         }
         $where = $scope + ['id' => (int)($data['id'] ?? 0)];
-        return $db->transaction(function () use ($db,$data,$op,$where,$chats,$token) {
+        $siteOnly = $run && Approval::ofRun($run);
+        return $db->transaction(function () use ($db,$data,$op,$where,$chats,$token,$siteOnly) {
             $executor = in_array($op, RunBridge::OPS, true);
             if ($executor) {
                 $db->createCommand('SELECT id FROM {{%cms_ai_chat}} WHERE id=:id FOR UPDATE',[':id'=>$where['id']])->queryScalar();
@@ -110,6 +115,10 @@ final class ChatStoreController extends BearerAuthenticatedController
             }
             $attachments = (new Query())->from(['a'=>'{{%cms_ai_attachment}}'])
                 ->innerJoin(['m'=>self::MESSAGE], 'm.id = a.message_id')->where(['m.chat_id'=>$chat['id']]);
+            $open = ['or', ['m.role' => 'user'], ['m.approval' => Approval::AUTO]];
+            if ($siteOnly) {
+                $attachments->andWhere($open);
+            }
             if ($op === 'file') {
                 $file = $attachments->select(['a.name','a.store_key'])->andWhere(['a.id'=>(int)$data['fileId']])->one();
                 // Attachments live in the executor's store and are read there by their key (no bytes in the database).
@@ -117,6 +126,18 @@ final class ChatStoreController extends BearerAuthenticatedController
                     throw new NotFoundHttpException();
                 }
                 return ['name'=>$file['name'],'key'=>$file['store_key']];
+            }
+            if ($op === 'get' && $siteOnly) {
+                return array_intersect_key($chat, ['id' => 1, 'site_id' => 1, 'ai_project_id' => 1, 'owner_id' => 1, 'engine' => 1]) + [
+                    'history' => (new Query())->from(['m' => self::MESSAGE])->where(['m.chat_id' => $chat['id']])->andWhere($open)
+                        ->select(['m.id', 'm.role', 'm.text', 'm.approval'])->orderBy('m.id')->all(),
+                    'files' => $attachments->select(['a.id','a.name','a.size','a.message_id','a.kind','m.role','key'=>'a.store_key'])->orderBy('a.id')->all(),
+                    // Its sessions live only in the folder of this mode (skeeks-ai-runner), the chat keeps the ordinary ones.
+                    'engine_sessions' => (object)[], 'catalog_revs' => (object)[],
+                ];
+            }
+            if ($siteOnly && in_array($op, ['catalogSeen', 'bindEngine', 'thread'], true)) {
+                return ['ok' => true];
             }
             if ($op === 'get') {
                 $sessions = (new Query())->from(self::SESSION)
@@ -130,13 +151,13 @@ final class ChatStoreController extends BearerAuthenticatedController
                     ->andWhere(['not', ['catalog_rev' => null]])->select(['catalog_rev', 'engine'])->indexBy('engine')->column();
                 $chat['pending'] = json_decode($chat['pending'] ?? 'null', true);
                 $chat['history'] = (new Query())->from(self::MESSAGE)->where(['chat_id'=>$chat['id']])
-                    ->select(['id','role','text'])->orderBy('id')->all();
+                    ->select(['id','role','text','approval'])->orderBy('id')->all();
                 $chat['draft_job'] = (new Query())->from(['d'=>DraftJob::TABLE])
                     ->innerJoin(['r'=>'{{%cms_job_run}}'],'r.id=d.run_id')
                     ->select(['r.id','r.status','r.job_type','d.done'])->where(['d.chat_id'=>$chat['id']])->orderBy(['r.id'=>SORT_DESC])->one() ?: null;
                 $chat['files'] = $attachments->select(['a.id','a.name','a.size','a.message_id','a.kind','m.role','key'=>'a.store_key'])->orderBy('a.id')->all();
                 // The record of the chat comes with agentStart, with the rights of the employee checked.
-                unset($chat['transfer_proposal'], $chat['company_id'], $chat['record_kind'], $chat['record_id']);
+                unset($chat['transfer_proposal'], $chat['company_id'], $chat['record_kind'], $chat['record_id'], $chat['approval'], $chat['approval_record']);
                 return $chat;
             }
             if ($op === 'catalogSeen') {
