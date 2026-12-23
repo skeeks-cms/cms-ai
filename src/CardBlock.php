@@ -16,7 +16,7 @@ use yii\helpers\Html;
  * The block «SkeekS AI» of a CRM card (a company, a client, a service, a deal and any record another package made a kind of
  * links for): projects linked to the record, «Создать проект» and «Новый чат». What is shown is decided by
  * ProjectLinks::card(): a project closed to the employee is only «Проект ведёт …». The buttons open the window
- * (chat.js, `data-sx-ai-*`), which asks the service again.
+ * (window.js of skeeks/cms-ai-client, `data-sx-ai-*`), which asks the service again.
  *
  * The card of a record that is a site of projects (ProjectTargets, a quick site) has the same block about its one project:
  * open it, make it or attach the site to a project that has none, a new chat in it (ProjectTargets::card()).

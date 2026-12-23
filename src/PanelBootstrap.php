@@ -3,6 +3,7 @@
 namespace skeeks\cms\ai;
 
 use skeeks\cms\admin\themes\AdminTheme;
+use skeeks\cms\ai\client\window\Window;
 use skeeks\cms\ai\service\AiAccess;
 use skeeks\cms\backend\widgets\BackendShellHeaderWidget;
 use skeeks\cms\widgets\admin\CrmCardBlocksWidget;
@@ -58,7 +59,7 @@ final class PanelBootstrap implements BootstrapInterface
         $view->on(\yii\web\View::EVENT_END_BODY, static function () use ($panel) {
             echo $panel;
         });
-        $view->registerJs(file_get_contents(__DIR__ . '/chat.js'), \yii\web\View::POS_END, 'sx-ai-chat');
-        $view->registerCss(file_get_contents(__DIR__ . '/panel.css'), [], 'sx-ai-panel');
+        $view->registerJs(Window::js(), \yii\web\View::POS_END, 'sx-ai-chat');
+        $view->registerCss(Window::css(), [], 'sx-ai-panel');
     }
 }
