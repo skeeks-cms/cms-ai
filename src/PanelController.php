@@ -7,6 +7,7 @@ use skeeks\cms\ai\service\Approval;
 use skeeks\cms\ai\service\ChatApi;
 use skeeks\cms\ai\service\ChatList;
 use skeeks\cms\ai\service\ProjectLinks;
+use skeeks\cms\ai\service\Reverts;
 use skeeks\cms\ai\service\ProjectTargets;
 use skeeks\cms\ai\service\Projects;
 use skeeks\cms\ai\service\Workspace;
@@ -290,8 +291,8 @@ final class PanelController extends Controller
     {
         $request = Yii::$app->request;
         $response = Yii::$app->response;
-        $get = ['history', 'events', 'file', 'settings', 'usage'];
-        $post = ['message', 'confirm', 'reject', 'cancel', 'settings', 'rename', 'delete', 'steer', 'approval'];
+        $get = ['history', 'events', 'file', 'settings', 'usage', 'revertPlan'];
+        $post = ['message', 'confirm', 'reject', 'cancel', 'settings', 'rename', 'delete', 'steer', 'approval', 'revert'];
         if (!($request->isGet && in_array($op, $get, true)) && !($request->isPost && in_array($op, $post, true))) {
             throw new HttpException(405);
         }
@@ -346,6 +347,11 @@ final class PanelController extends Controller
                 case 'approval':
                     // How the changes of the chat are confirmed: `ask` or `auto` («Подтверждать за меня»); the service decides whether it may.
                     return Approval::set((int)($data['chatId'] ?? 0), is_string($data['mode'] ?? null) ? $data['mode'] : '');
+                case 'revertPlan':
+                    // «Вернуть как было»: what will come back and what will not, before it is started. Only numbers come from the window.
+                    return Reverts::plan((int)$request->get('chat'), (int)$request->get('message'));
+                case 'revert':
+                    return Reverts::start((int)($data['chatId'] ?? 0), (int)($data['message'] ?? 0));
                 case 'rename':
                     ChatApi::rename((int)($data['chatId'] ?? 0), (string)($data['title'] ?? ''));
                     return ['ok' => true];

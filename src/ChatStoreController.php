@@ -6,6 +6,7 @@ use skeeks\cms\ai\service\AiAccess;
 use skeeks\cms\ai\service\Approval;
 use skeeks\cms\ai\service\ChatApi;
 use skeeks\cms\ai\service\Projects;
+use skeeks\cms\ai\service\Reverts;
 use skeeks\cms\ai\service\RunBridge;
 use skeeks\cms\ai\service\RunCredentials;
 use skeeks\cms\mcp\controllers\BearerAuthenticatedController;
@@ -76,6 +77,10 @@ final class ChatStoreController extends BearerAuthenticatedController
         }
         $where = $scope + ['id' => (int)($data['id'] ?? 0)];
         $siteOnly = $run && Approval::ofRun($run);
+        if ($run && Reverts::is($run) && !in_array($op, RunBridge::OPS, true)) {
+            // «Вернуть как было» needs nothing of the chat.
+            throw new ForbiddenHttpException();
+        }
         return $db->transaction(function () use ($db,$data,$op,$where,$chats,$token,$siteOnly) {
             $executor = in_array($op, RunBridge::OPS, true);
             if ($executor) {

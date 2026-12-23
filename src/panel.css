@@ -425,12 +425,25 @@ a.sx-ai-link:hover{background:var(--sx-color-surface-hover);color:inherit;text-d
 .sx-ai-approval-list{margin:.6rem 0;padding-inline-start:1.2rem}
 .sx-ai-approval-list li{margin:.35rem 0;overflow-wrap:anywhere}
 .sx-ai-done{box-sizing:border-box;width:100%;margin:.1rem 0 .8rem;padding:.55rem 1rem;border:1px solid var(--sx-color-border);border-radius:.6rem;font-size:.94em}
-.sx-ai-done>strong,.sx-ai-done>summary{font-weight:500}
-.sx-ai-done>summary{cursor:pointer}
+.sx-ai-done>strong,.sx-ai-done summary{font-weight:500}
+.sx-ai-done summary{cursor:pointer}
 .sx-ai-done ul{list-style:none;margin:.3rem 0 0;padding:0}
 .sx-ai-done li{display:flex;flex-wrap:wrap;gap:0 .5rem;padding:.12rem 0;overflow-wrap:anywhere}
 .sx-ai-done li>*{min-width:0}
 .sx-ai-done li::before{content:"✓";flex:none;width:.9rem;color:var(--sx-color-success,var(--sx-color-accent,currentColor))}
 .sx-ai-done li.is-unknown::before{content:"?";color:var(--sx-color-danger,#d33)}
 .sx-ai-done li .sx-ai-note{margin:0}
+/* «Вернуть как было» (step З8-2): what came of it by the lines, the button, the list before it. */
+.sx-ai-done li.is-back::before{content:"↩";color:var(--sx-color-text-muted,currentColor)}
+.sx-ai-done li.is-back>a,.sx-ai-done li.is-back>span:first-of-type{color:var(--sx-color-text-muted,currentColor)}
+.sx-ai-done-foot{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .8rem;margin-top:.5rem}
+.sx-ai-done-foot .sx-ai-note{margin:0}
+.sx-ai-revert{margin-inline-start:auto}
+.sx-ai-done .sx-ai-steps--live{margin:.5rem 0 0}
+.sx-ai-revert-part{margin:.7rem 0}
+.sx-ai-revert-part ul{list-style:none;margin:.3rem 0 0;padding:0;max-height:38vh;overflow:auto}
+.sx-ai-revert-part li{padding:.3rem 0;border-top:1px solid var(--sx-color-border);overflow-wrap:anywhere}
+.sx-ai-revert-part li>span{display:block}
+.sx-ai-revert-part li .sx-ai-note{margin:0}
+@media(max-width:700px){.sx-ai-revert{margin-inline-start:0;width:100%;min-height:2.75rem}}
 @media(max-width:700px){.sx-ai-done li a{padding:.2rem 0}}

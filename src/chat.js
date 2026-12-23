@@ -1365,7 +1365,8 @@ let live=null;
 function liveList(){
  if(live && live.isConnected)return live;
  live=document.createElement("ol");live.className="sx-ai-steps sx-ai-steps--live";live.setAttribute("aria-label","Ход работы");
- el("messages").append(live);
+ // «Вернуть как было» goes on under the answer it belongs to.
+ (run?.kind==="revert" && el("messages").querySelector('.sx-ai-done[data-message="'+Number(run.message)+'"]') || el("messages")).append(live);
  return live;
 }
 function renderActivity(events,reset){
@@ -1427,7 +1428,7 @@ function describePending(p){
  // A file of the draft for the site: what goes where, in words; the file itself is attached to the answer above.
  if(p.tool==="site_publish"){
   const a=p.args,page=a.tree_id||a.parent_id;
-  return {title:page?"Отправить страницу":"Отправить файл",rows:[["Файл",a.path+" · "+fmSize(a.size)],
+  return {title:page?"Отправить страницу":"Отправить файл",rows:[["Файл",(a.file||a.path)+" · "+fmSize(a.size)+(a.width?" · "+a.width+"×"+a.height:"")],
    ["Куда",a.tree_id?"Раздел №"+a.tree_id+", его содержимое будет заменено":a.parent_id?"Новый раздел «"+a.name+"» внутри раздела №"+a.parent_id+(a.publish?", сразу опубликован":", черновик"):"Хранилище файлов сайта"]]};
  }
  const verb=actionVerbs.find(([re])=>re.test(p.tool))?.[1]||"Выполнить";
@@ -1468,6 +1469,8 @@ function renderRun(){
  panel.querySelector(".sx-ai-box").hidden=panel.querySelector(".sx-ai-box-meta").hidden=!!shut && !working;
  el("stop").hidden=!working;
  el("stop").disabled=!!run?.cancelRequested;
+ // One thing at a time: the service refuses as well, with the reason.
+ for(const undo of panel.querySelectorAll(".sx-ai-revert")){undo.disabled=working || !!pending;undo.title=working?"Можно будет, когда закончится поручение":pending?"Сначала подтвердите или отклоните действие":"";}
  const editor=panel.querySelector("[data-sx-rte-editor]");
  if(editor)editor.dataset.placeholder=working?"Следующее сообщение встанет в очередь…":page?.kind==="project"?"Новый чат в этом проекте…":"Напишите сообщение…";
  renderQueue();
@@ -1593,15 +1596,49 @@ el("approval").onchange=()=>{
  if(!chatId){draftApproval="ask";renderApproval();return;}
  action(async()=>{current.approval=(await call("approval",{chatId,mode:"ask"})).approval;renderApproval();});
 };
-/** What was done on the site, under the answer: the service names each change and gives its page. */
-function doneOnSite(list){
- const open=list.length<=6,box=h(open?"section":"details",{className:"sx-ai-done"});
+/**
+ * What was done on the site, under the answer: the service names each change, gives its page and says whether the former state can
+ * be brought back (group.back) and what came of it.
+ */
+function doneOnSite(group,message){
+ const list=group.items,back=group.back,open=list.length<=6,box=h("section",{className:"sx-ai-done"});
+ box.dataset.message=message;box.setAttribute("aria-label","Сделано на сайте");
  const lost=list.filter(a=>a.state!=="done").length;
- box.append(h(open?"strong":"summary",{textContent:"Сделано на сайте: "+(list.length-lost)+(lost?" · не проверено: "+lost:"")}),
-  h("ul",{},...list.map(a=>h("li",{className:a.state==="done"?"is-done":"is-unknown"},
+ const items=h("ul",{},...list.map(a=>h("li",{className:a.back==="done"?"is-back":a.state==="done"?"is-done":"is-unknown"},
    a.url?h("a",{href:a.url,target:"_blank",rel:"noopener",textContent:a.title}):h("span",{textContent:a.title}),
-   a.state!=="done" && h("span",{className:"sx-ai-note",textContent:"связь прервалась — проверьте на сайте"})))));
+   a.state!=="done" && h("span",{className:"sx-ai-note",textContent:"связь прервалась — проверьте на сайте"}),
+   ...[!a.back && a.note,a.why].filter(Boolean).map(text=>h("span",{className:"sx-ai-note",textContent:text})))));
+ const title="Сделано на сайте: "+(list.length-lost)+(lost?" · не проверено: "+lost:"");
+ if(open)box.append(h("strong",{textContent:title}),items);else box.append(h("details",{},h("summary",{textContent:title}),items));
+ const state=revertText(back),undo=back.can && button("Вернуть как было",()=>askRevert(message));
+ if(undo)undo.classList.add("sx-ai-revert");
+ if(state || back.why || undo)box.append(h("div",{className:"sx-ai-done-foot"},state && h("span",{className:"sx-ai-done-state",textContent:state}),back.why && h("span",{className:"sx-ai-note",textContent:back.why}),undo));
  return box;
+}
+const revertText=back=>back.text || {running:"Возвращаю прежнее…",done:"Прежнее возвращено.",partial:"Вернулось не всё: причины — у каждой строки.",failed:"Вернуть не получилось: причины — у каждой строки."}[back.state] || "";
+/** What will come back and what will not, before anything is done; only the number of the message goes to the service. */
+async function askRevert(message){
+ let plan;
+ await action(async()=>{
+  const r=await fetch(endpoint("revertPlan",{chat:chatId,message})),data=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(data.error||data.message||"Не удалось показать список.");
+  plan=data;
+ });
+ if(!plan)return;
+ const part=(title,list)=>list.length>0 && h("section",{className:"sx-ai-revert-part"},h("strong",{textContent:title}),h("ul",{},...list.map(a=>h("li",{},h("span",{textContent:a.title}),h("span",{className:"sx-ai-note",textContent:a.how})))));
+ const error=h("p",{className:"sx-ai-form-error",textContent:plan.refusal||""});error.setAttribute("role","alert");
+ const go=button("Вернуть",async()=>{
+  if(go.disabled)return;
+  go.disabled=true;error.textContent="";
+  try{await call("revert",{chatId,message});box.close();await openChat();}
+  catch(e){error.textContent=e.message;go.disabled=false;}
+ },true);
+ const openChat=()=>open({chat:chatId}).catch(e=>{el("status").textContent=e.message;});
+ const box=dialog("Вернуть как было",
+  !plan.refusal && h("p",{textContent:"На сайт вернётся то, что было до этого ответа. Если с тех пор что-то изменил человек, его правка останется."}),
+  part("Вернётся: "+plan.items.filter(a=>a.will).length,plan.items.filter(a=>a.will)),part("Останется как есть: "+plan.items.filter(a=>!a.will).length,plan.items.filter(a=>!a.will)),
+  error,h("div",{className:"sx-ai-actions"},!plan.refusal && go,button(plan.refusal?"Закрыть":"Отмена",()=>box.close())));
+ if(!plan.refusal)go.focus();
 }
 // The unit account of the project (data.units; null — accounting off, the window is as before it).
 // The service knows the refusal in advance; for «no rate for the model» it is the refusal of the chat's model, so another
@@ -1677,10 +1714,11 @@ function render(data,forPage=false){
  if(!forPage)refreshSidebar();
  el("messages").replaceChildren();
  // Changes of the site belong to the message they were made for: they stand after its last answer.
- let made=null;
- const showMade=()=>{if(made)el("messages").append(doneOnSite(made));made=null;};
+ // A message added during the work comes before that answer: the list waits for it.
+ let made=[],answered=false;
+ const showMade=()=>{for(const [group,message] of made)el("messages").append(doneOnSite(group,message));made=[];answered=false;};
  for(const entry of data.history){
-  if(entry.role==="user"){showMade();made=data.actions?.[entry.id]||null;}
+  if(entry.role==="user"){if(answered)showMade();if(data.actions?.[entry.id])made.push([data.actions[entry.id],entry.id]);}else answered=true;
   const item=document.createElement("article");item.className=entry.role;
   if(entry.role==="assistant"){
     let cursor=0;
@@ -1759,11 +1797,15 @@ function poll(){
    if(!r.ok)throw Error();
    const data=await r.json();
    if(chatId!==expected)return;
-   const finished=active(run) && !active(data.run);
+   const finished=active(run) && !active(data.run),reverted=finished && run.kind==="revert"?run.message:null;
    run=data.run;
    if(data.events.length){lastEventId=data.events.at(-1).id;renderActivity(data.events.filter(e=>e.run===run?.id),false);}
    renderRun();
-   if(finished){await open({chat:expected});flushQueue();refreshUsage();return;}
+   if(finished){
+    await open({chat:expected});
+    const group=reverted && current.actions?.[reverted];
+    if(group)el("status").textContent=revertText(group.back);
+    flushQueue();refreshUsage();return;}
    if(active(run))poll();
   }catch{el("job").textContent="Не удалось обновить ход работы. Повторяю…";pollTimer=setTimeout(poll,3000);}
  },1000);
