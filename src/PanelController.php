@@ -6,6 +6,7 @@ use skeeks\cms\ai\service\AiAccess;
 use skeeks\cms\ai\service\Approval;
 use skeeks\cms\ai\service\ChatApi;
 use skeeks\cms\ai\service\ChatList;
+use skeeks\cms\ai\service\MemoryProposal;
 use skeeks\cms\ai\service\ProjectLinks;
 use skeeks\cms\ai\service\Reverts;
 use skeeks\cms\ai\service\ProjectTargets;
@@ -292,7 +293,7 @@ final class PanelController extends Controller
         $request = Yii::$app->request;
         $response = Yii::$app->response;
         $get = ['history', 'events', 'file', 'settings', 'usage', 'revertPlan'];
-        $post = ['message', 'confirm', 'reject', 'cancel', 'settings', 'rename', 'delete', 'steer', 'approval', 'revert'];
+        $post = ['message', 'confirm', 'reject', 'cancel', 'settings', 'rename', 'delete', 'steer', 'approval', 'revert', 'memorySave', 'memoryDismiss'];
         if (!($request->isGet && in_array($op, $get, true)) && !($request->isPost && in_array($op, $post, true))) {
             throw new HttpException(405);
         }
@@ -352,6 +353,12 @@ final class PanelController extends Controller
                     return Reverts::plan((int)$request->get('chat'), (int)$request->get('message'));
                 case 'revert':
                     return Reverts::start((int)($data['chatId'] ?? 0), (int)($data['message'] ?? 0));
+                case 'memorySave':
+                    // A record proposed for the project's memory: the service checks the right and what is saved.
+                    return MemoryProposal::save((int)($data['chatId'] ?? 0), (string)($data['id'] ?? ''), $data['texts'] ?? null);
+                case 'memoryDismiss':
+                    MemoryProposal::dismiss((int)($data['chatId'] ?? 0), (string)($data['id'] ?? ''));
+                    return ['ok' => true];
                 case 'rename':
                     ChatApi::rename((int)($data['chatId'] ?? 0), (string)($data['title'] ?? ''));
                     return ['ok' => true];
