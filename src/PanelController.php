@@ -364,7 +364,7 @@ final class PanelController extends Controller
                     // A line of the site's brief corrected by the person; the service checks the right and the value.
                     return SiteBrief::save((int)($data['chatId'] ?? 0), (int)($data['revision'] ?? 0), is_string($data['field'] ?? null) ? $data['field'] : '', $data['value'] ?? null);
                 case 'briefBuild':
-                    return SiteBrief::build((int)($data['chatId'] ?? 0), (int)($data['revision'] ?? 0), ($data['each'] ?? null) === true);
+                    return SiteBrief::build((int)($data['chatId'] ?? 0), (int)($data['revision'] ?? 0), ($data['each'] ?? null) === true, ($data['strong'] ?? null) === true);
                 case 'rename':
                     ChatApi::rename((int)($data['chatId'] ?? 0), (string)($data['title'] ?? ''));
                     return ['ok' => true];
