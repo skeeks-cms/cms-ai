@@ -338,7 +338,7 @@ final class PanelController extends Controller
                     unset($data['uploads']);
                     return ChatApi::send($data, $files);
                 case 'confirm':
-                    return ChatApi::confirm((int)($data['chatId'] ?? 0), (string)($data['id'] ?? ''));
+                    return ChatApi::confirm((int)($data['chatId'] ?? 0), (string)($data['id'] ?? ''), ($data['rest'] ?? null) === true);
                 case 'reject':
                     ChatApi::reject((int)($data['chatId'] ?? 0), (string)($data['id'] ?? ''));
                     return ['ok' => true];
