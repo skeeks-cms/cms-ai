@@ -83,7 +83,9 @@ final class CardBlock
         if ($card === null) {
             return '';
         }
-        $html = '';
+        // Before everything else: a short brief must not look like a whole one.
+        $html = !$card['missing'] ? '' : Html::tag('div', Html::tag('span', 'Бриф неполный', ['class' => 'sx-status sx-status--warning'])
+            . Html::tag('p', Html::encode('Не хватает: ' . implode('; ', $card['missing']) . '.')), ['class' => 'sx-ai-order-gap']);
         if ($order = $card['order']) {
             if ($site = $order['site']) {
                 $html .= self::row('globe', 'Сайт', $site['card'] ? Html::a(Html::encode($site['name']), $site['card'], ['data-pjax' => '0']) : Html::encode($site['name']), $site['status']);
@@ -97,9 +99,6 @@ final class CardBlock
         }
         // The rows of a site begun already are below its own: there the brief is one click away and the first thing is the work.
         $html .= Html::tag('details', Html::tag('summary', $order ? 'Бриф из разговора на сайте' : 'Что рассказал клиент') . Html::tag('dl', $lines), ['class' => 'sx-ai-order', 'open' => !$order]);
-        if ($card['missing']) {
-            $html .= Html::tag('p', Html::encode('Не хватает: ' . implode('; ', $card['missing']) . '. Помощник спросит об этом в чате.'), ['class' => 'sx-contact-note']);
-        }
         if ($order && $order['state'] === 'done') {
             return $html . ($order['chat'] ? self::add('Открыть чат', ['data-sx-ai-talk' => $order['chat']], 'message')
                 : ($order['project'] && $order['project']['state'] === Projects::ACTIVE ? self::add('Новый чат', ['data-sx-ai-new' => $order['project']['id']]) : ''));
