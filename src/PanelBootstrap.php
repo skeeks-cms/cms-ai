@@ -6,6 +6,7 @@ use skeeks\cms\admin\themes\AdminTheme;
 use skeeks\cms\ai\client\window\Window;
 use skeeks\cms\ai\service\AiAccess;
 use skeeks\cms\backend\widgets\BackendShellHeaderWidget;
+use skeeks\cms\models\CmsLead;
 use skeeks\cms\widgets\admin\CrmCardBlocksWidget;
 use yii\base\BootstrapInterface;
 use yii\base\Event;
@@ -34,9 +35,18 @@ final class PanelBootstrap implements BootstrapInterface
             }
         });
         Event::on(CrmCardBlocksWidget::class, CrmCardBlocksWidget::EVENT_BLOCKS, static function ($event) {
-            if (AiAccess::allowed() && ($html = CardBlock::html($event->owner)) !== '') {
+            if (!AiAccess::allowed()) {
+                return;
+            }
+            if (($html = CardBlock::html($event->owner)) !== '') {
                 self::assets();
                 $event->blocks['skeeks-ai'] = $html;
+            }
+            // The brief of a guest from the site and «Собрать сайт» (SiteOrders).
+            if ($event->owner instanceof CmsLead && ($html = CardBlock::order($event->owner)) !== '') {
+                self::assets();
+                $event->blocks['skeeks-ai-brief'] = $html;
+                $event->priority['skeeks-ai-brief'] = 40;
             }
         });
     }

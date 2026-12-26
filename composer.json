@@ -21,8 +21,8 @@
         "skeeks/cms-backend": "^2.1.1.27 || dev-master",
         "skeeks/cms-mcp": "^1.0.14 || dev-master",
         "skeeks/cms-job": "^1.4 || dev-master",
-        "skeeks/cms-ai-service": "^1.18 || dev-master",
-        "skeeks/cms-ai-client": "^1.8 || dev-master"
+        "skeeks/cms-ai-service": "^1.21 || dev-master",
+        "skeeks/cms-ai-client": "^1.11 || dev-master"
     },
     "autoload": {
         "psr-4": {

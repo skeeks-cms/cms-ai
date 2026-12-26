@@ -8,6 +8,7 @@ use skeeks\cms\ai\service\ChatApi;
 use skeeks\cms\ai\service\ChatList;
 use skeeks\cms\ai\service\MemoryProposal;
 use skeeks\cms\ai\service\SiteBrief;
+use skeeks\cms\ai\service\SiteOrders;
 use skeeks\cms\ai\service\ProjectLinks;
 use skeeks\cms\ai\service\Reverts;
 use skeeks\cms\ai\service\ProjectTargets;
@@ -189,6 +190,8 @@ final class PanelController extends Controller
      *   POST projects?op=unlink                  {id, link: the link's own number}
      *   GET  projects?op=target&id=              the site of the project (ProjectTargets), null — none
      *   POST projects?op=target                  {id, record: "quick_site:5"}; record null takes the site away
+     *   GET  projects?op=order&lead=             «Собрать сайт» of a deal with a brief (SiteOrders): whose site, a free address, free sites
+     *   POST projects?op=order                   {lead, site | code} the site, its project and the chat with the brief: {project, chat}
      *   POST projects?op=createFor               {record, after, name, description} «Создать проект» of a card
      */
     public function actionProjects(string $op)
@@ -219,8 +222,13 @@ final class PanelController extends Controller
                     case 'record':
                         $record = (string)$request->get('record');
                         return ProjectTargets::knows($record) ? ProjectTargets::prepare($record) : ProjectLinks::prepare($record);
+                    case 'order':
+                        return SiteOrders::prepare((int)$request->get('lead'));
                     case 'card':
                         $record = (string)$request->get('record');
+                        if (preg_match('/^order:([1-9][0-9]{0,8})$/D', $record, $m)) {
+                            return ['html' => ($lead = SiteOrders::lead((int)$m[1])) ? CardBlock::orderRows($lead) : ''];
+                        }
                         ProjectTargets::knows($record) ? ProjectTargets::resolve($record) : ProjectLinks::resolve([$record]);
                         return ['html' => CardBlock::rows($record)];
                 }
@@ -255,6 +263,8 @@ final class PanelController extends Controller
                         return ['target' => null];
                     }
                     return ['target' => ProjectTargets::set($id, is_string($data['record'] ?? null) ? $data['record'] : '')];
+                case 'order':
+                    return SiteOrders::create((int)($data['lead'] ?? 0), array_intersect_key($data, ['site' => 1, 'code' => 1]));
                 case 'createFor':
                     $record = is_string($data['record'] ?? null) ? $data['record'] : '';
                     return ['project' => ProjectTargets::knows($record) ? ProjectTargets::create($record, $data)
