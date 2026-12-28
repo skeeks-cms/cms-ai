@@ -8,7 +8,6 @@ use skeeks\cms\ai\service\ChatApi;
 use skeeks\cms\ai\service\ChatList;
 use skeeks\cms\ai\service\Extension;
 use skeeks\cms\ai\service\MemoryProposal;
-use skeeks\cms\ai\service\SiteBrief;
 use skeeks\cms\ai\service\ProjectLinks;
 use skeeks\cms\ai\service\Reverts;
 use skeeks\cms\ai\service\ProjectTargets;
@@ -308,7 +307,11 @@ final class PanelController extends Controller
         $request = Yii::$app->request;
         $response = Yii::$app->response;
         $get = ['history', 'events', 'file', 'settings', 'usage', 'revertPlan'];
-        $post = ['message', 'confirm', 'reject', 'cancel', 'settings', 'rename', 'delete', 'steer', 'approval', 'revert', 'memorySave', 'memoryDismiss', 'briefSave', 'briefBuild'];
+        $post = ['message', 'confirm', 'reject', 'cancel', 'settings', 'rename', 'delete', 'steer', 'approval', 'revert', 'memorySave', 'memoryDismiss'];
+        if ($request->isPost && !in_array($op, $post, true)) {
+            // Of another package (Extension::panel), or nothing.
+            return $this->json(fn(): array => self::added('POST api/' . $op, $this->body()));
+        }
         if (!($request->isGet && in_array($op, $get, true)) && !($request->isPost && in_array($op, $post, true))) {
             throw new HttpException(405);
         }
@@ -374,11 +377,6 @@ final class PanelController extends Controller
                 case 'memoryDismiss':
                     MemoryProposal::dismiss((int)($data['chatId'] ?? 0), (string)($data['id'] ?? ''));
                     return ['ok' => true];
-                case 'briefSave':
-                    // A line of the site's brief corrected by the person; the service checks the right and the value.
-                    return SiteBrief::save((int)($data['chatId'] ?? 0), (int)($data['revision'] ?? 0), is_string($data['field'] ?? null) ? $data['field'] : '', $data['value'] ?? null);
-                case 'briefBuild':
-                    return SiteBrief::build((int)($data['chatId'] ?? 0), (int)($data['revision'] ?? 0), ($data['each'] ?? null) === true, ($data['strong'] ?? null) === true);
                 case 'rename':
                     ChatApi::rename((int)($data['chatId'] ?? 0), (string)($data['title'] ?? ''));
                     return ['ok' => true];
