@@ -4,13 +4,11 @@ namespace skeeks\cms\ai;
 
 use skeeks\cms\ai\service\ProjectLinks;
 use skeeks\cms\ai\service\ProjectTargets;
-use skeeks\cms\ai\service\SiteOrders;
 use skeeks\cms\ai\service\Projects;
 use skeeks\cms\ai\service\UnitCrm;
 use skeeks\cms\assets\admin\CrmContactsAsset;
 use skeeks\cms\backend\widgets\BackendSurfaceWidget;
 use skeeks\cms\models\CmsDeal;
-use skeeks\cms\models\CmsLead;
 use skeeks\cms\widgets\admin\CrmContactBlockWidget;
 use yii\helpers\Html;
 
@@ -65,47 +63,6 @@ final class CardBlock
         return $html . self::add('Создать проект', ['data-sx-ai-create' => $record]) . self::add('Новый чат', ['data-sx-ai-chat' => $record]);
     }
 
-    /** The block «Бриф сайта» of a deal from the talk on the site (SiteOrders::card); empty for any other deal. */
-    public static function order(CmsLead $lead): string
-    {
-        $rows = self::orderRows($lead);
-        if ($rows === '') {
-            return '';
-        }
-        CrmContactsAsset::register(\Yii::$app->view);
-        return BackendSurfaceWidget::widget(['title' => 'Бриф сайта', 'titleTag' => 'h2', 'raised' => true, 'responsive' => true,
-            'content' => Html::tag('div', $rows, ['class' => 'sx-contact-list', 'data-sx-ai-card' => 'order:' . (int)$lead->id])]);
-    }
-
-    public static function orderRows(CmsLead $lead): string
-    {
-        $card = SiteOrders::card($lead);
-        if ($card === null) {
-            return '';
-        }
-        // Before everything else: a short brief must not look like a whole one.
-        $html = !$card['missing'] ? '' : Html::tag('div', Html::tag('span', 'Бриф неполный', ['class' => 'sx-status sx-status--warning'])
-            . Html::tag('p', Html::encode('Не хватает: ' . implode('; ', $card['missing']) . '.')), ['class' => 'sx-ai-order-gap']);
-        if ($order = $card['order']) {
-            if ($site = $order['site']) {
-                $html .= self::row('globe', 'Сайт', $site['card'] ? Html::a(Html::encode($site['name']), $site['card'], ['data-pjax' => '0']) : Html::encode($site['name']), $site['status']);
-            }
-            $html .= $order['project'] ? self::row('folder', 'Проект сайта', self::projectLink($order['project']))
-                : self::row('lock', '', Html::encode('Сайт собирает ' . $order['by']), 'Чтобы работать вместе, попросите добавить вас в участники проекта.');
-        }
-        $lines = '';
-        foreach ($card['rows'] as $row) {
-            $lines .= Html::tag('dt', Html::encode($row['title'])) . Html::tag('dd', $row['value'] === null ? Html::tag('em', 'не хватает') : nl2br(Html::encode($row['value'])) . (isset($row['note']) ? Html::tag('small', Html::encode($row['note'])) : ''));
-        }
-        // The rows of a site begun already are below its own: there the brief is one click away and the first thing is the work.
-        $html .= Html::tag('details', Html::tag('summary', $order ? 'Бриф из разговора на сайте' : 'Что рассказал клиент') . Html::tag('dl', $lines), ['class' => 'sx-ai-order', 'open' => !$order]);
-        if ($order && $order['state'] === 'done') {
-            return $html . ($order['chat'] ? self::add('Открыть чат', ['data-sx-ai-talk' => $order['chat']], 'message')
-                : ($order['project'] && $order['project']['state'] === Projects::ACTIVE ? self::add('Новый чат', ['data-sx-ai-new' => $order['project']['id']]) : ''));
-        }
-        return $html . ($card['can'] ? self::add($order ? 'Продолжить создание' : 'Собрать сайт', ['data-sx-ai-order' => $card['lead']]) : '');
-    }
-
     private static function siteRows(string $record): string
     {
         $card = ProjectTargets::card($record);
@@ -127,12 +84,14 @@ final class CardBlock
             . self::add('Создать проект', ['data-sx-ai-create' => $record]) . self::add('Подключить к проекту', ['data-sx-ai-attach' => $record]);
     }
 
-    private static function projectLink(array $project): string
+    /** A project as a link that opens it in the window. For blocks of other packages too. */
+    public static function projectLink(array $project): string
     {
         return Html::a(Html::encode($project['name']), '#', ['data-pjax' => '0', 'data-sx-ai-open' => '', 'data-sx-ai-project' => $project['id'], 'aria-haspopup' => 'dialog']);
     }
 
-    private static function row(string $icon, string $label, string $valueHtml, string $note = ''): string
+    /** A row of a card block; $valueHtml is HTML. For blocks of other packages too. */
+    public static function row(string $icon, string $label, string $valueHtml, string $note = ''): string
     {
         return Html::tag('div', Html::tag('span', CrmContactBlockWidget::icon($icon, 16), ['class' => 'sx-contact-icon'])
             . Html::tag('div', ($label !== '' ? Html::tag('span', Html::encode($label), ['class' => 'sx-contact-label']) : '')
@@ -140,7 +99,8 @@ final class CardBlock
                 . ($note !== '' ? Html::tag('span', Html::encode($note), ['class' => 'sx-contact-note']) : ''), ['class' => 'sx-contact-body']), ['class' => 'sx-contact-row']);
     }
 
-    private static function add(string $label, array $options, string $icon = 'plus'): string
+    /** A button at the end of a block, with the marks of the window (`data-sx-ai-*`). For blocks of other packages too. */
+    public static function add(string $label, array $options, string $icon = 'plus'): string
     {
         return Html::a(CrmContactBlockWidget::icon($icon, 16) . ' ' . Html::encode($label), '#',
             $options + ['class' => 'sx-contact-add', 'data-pjax' => '0', 'data-sx-ai-open' => '', 'aria-haspopup' => 'dialog']);

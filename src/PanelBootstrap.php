@@ -6,7 +6,6 @@ use skeeks\cms\admin\themes\AdminTheme;
 use skeeks\cms\ai\client\window\Window;
 use skeeks\cms\ai\service\AiAccess;
 use skeeks\cms\backend\widgets\BackendShellHeaderWidget;
-use skeeks\cms\models\CmsLead;
 use skeeks\cms\widgets\admin\CrmCardBlocksWidget;
 use yii\base\BootstrapInterface;
 use yii\base\Event;
@@ -30,7 +29,7 @@ final class PanelBootstrap implements BootstrapInterface
         Event::on(BackendShellHeaderWidget::class, BackendShellHeaderWidget::EVENT_BEFORE_RUN, static function ($event) {
             $header = $event->sender;
             if ($header->view->theme instanceof AdminTheme && AiAccess::allowed()) {
-                self::assets();
+                self::window();
                 $header->actions = self::button() . $header->actions;
             }
         });
@@ -39,14 +38,8 @@ final class PanelBootstrap implements BootstrapInterface
                 return;
             }
             if (($html = CardBlock::html($event->owner)) !== '') {
-                self::assets();
+                self::window();
                 $event->blocks['skeeks-ai'] = $html;
-            }
-            // The brief of a guest from the site and «Собрать сайт» (SiteOrders).
-            if ($event->owner instanceof CmsLead && ($html = CardBlock::order($event->owner)) !== '') {
-                self::assets();
-                $event->blocks['skeeks-ai-brief'] = $html;
-                $event->priority['skeeks-ai-brief'] = 40;
             }
         });
     }
@@ -58,7 +51,8 @@ final class PanelBootstrap implements BootstrapInterface
         ]);
     }
 
-    private static function assets(): void
+    /** The window itself on this page, once: for whatever block has a button that opens it, one of another package too. */
+    public static function window(): void
     {
         $view = \Yii::$app->view;
         if (isset($view->params['skeeksAiPanel'])) {
