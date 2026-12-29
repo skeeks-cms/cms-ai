@@ -9,6 +9,7 @@ use skeeks\cms\ai\service\Projects;
 use skeeks\cms\ai\service\Reverts;
 use skeeks\cms\ai\service\RunBridge;
 use skeeks\cms\ai\service\RunCredentials;
+use skeeks\cms\ai\service\Servers;
 use skeeks\cms\mcp\controllers\BearerAuthenticatedController;
 use skeeks\cms\models\CmsUser;
 use Yii;
@@ -23,7 +24,7 @@ use yii\web\UnauthorizedHttpException;
 /**
  * The bridge of SkeekS AI: what the executor may ask about the run it was given (skeeks-ai-runner README, «Договор с сервисом»).
  *
- * Two keys: the installation's own (X-Skeeks-AI-Bridge) — it is our executor; the link key of the run (Authorization) — which
+ * Two keys: that of the executor (X-Skeeks-AI-Bridge) — which of our servers it is, and only runs of that server are open to it; the link key of the run (Authorization) — which
  * run, and with it which employee and chat. The link key opens operations of this run under its current lease only, and only
  * here: REST and MCP of the CRM do not know it. A CRM token opens the background site drafts and the project settings of the
  * pilot (`draftStep`, `settings`), and a run handed over before link keys appeared — nothing of any other run.
@@ -52,8 +53,9 @@ final class ChatStoreController extends BearerAuthenticatedController
         if (!AiAccess::configured()) {
             throw new NotFoundHttpException();
         }
-        $key = AiAccess::bridgeKey();
-        if (!$request->isPost || !hash_equals($key, (string)$request->headers->get('X-Skeeks-AI-Bridge'))) {
+        // Every server has a key of its own (Servers): it says who asks.
+        $server = Servers::byKey((string)$request->headers->get('X-Skeeks-AI-Bridge'));
+        if (!$request->isPost || $server === null) {
             throw new ForbiddenHttpException();
         }
         $data = json_decode($request->rawBody, true, 32);
@@ -62,6 +64,10 @@ final class ChatStoreController extends BearerAuthenticatedController
         }
         $op = $data['op'];
         $run = preg_match('/^Bearer\s+(\S+)$/iD', (string)$request->headers->get('Authorization'), $m) ? RunCredentials::linkedRun($m[1]) : null;
+        // A run is open to the server it was made on and to no other; without a link key — only the first one, for what is from before link keys.
+        if ($server !== ($run ? Servers::ofRun($run) : Servers::MAIN)) {
+            throw new ForbiddenHttpException();
+        }
         $token = $run ? $this->ofRun($run, $op, $data) : $this->authenticateBearer();
         // The run is the employee's: losing the right stops the executor at its next call.
         AiAccess::ensure();
